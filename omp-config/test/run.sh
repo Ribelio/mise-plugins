@@ -239,16 +239,8 @@ EOT
 }
 
 test_unwritable_values_are_refused() {
-    new_case '{"toolInterceptor.rules":[{"match":"x"}],"auth.broker.token":"s3cret","modelRoles":{"default":"a"},"odd.setting":5}' "$(jq -c '. + {
-        "toolInterceptor.rules": {"type":"array","default":[]},
-        "modelRoles": {"type":"record","default":{}},
-        "odd.setting": {"type":"widget","default":0}}' "$plugin_dir/test/defs.json")" < /dev/null
-    declare <<'EOT'
-"toolInterceptor.rules" = ["x"]
-EOT
-    m bootstrap settings status --missing omp-config
-    assert_rc_nonzero
-    assert_out_has 'toolInterceptor.rules'
+    new_case '{"auth.broker.token":"s3cret","modelRoles":{"default":"a"}}' "$(jq -c '. + {
+        "modelRoles": {"type":"record","default":{}}}' "$plugin_dir/test/defs.json")" < /dev/null
     declare <<'EOT'
 "auth.broker.token" = "x"
 EOT
@@ -263,12 +255,6 @@ EOT
     m bootstrap settings status --missing omp-config
     assert_rc_nonzero
     assert_out_has 'modelRoles is a record'
-    declare <<'EOT'
-"odd.setting" = 5
-EOT
-    m bootstrap settings status --missing omp-config
-    assert_rc_nonzero
-    assert_out_has "unknown type 'widget'"
     assert_sets
     assert_calls_from_home
 }

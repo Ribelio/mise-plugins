@@ -80,7 +80,6 @@ Not supported, and refused with an error that names the key:
 
 - Records (for example `modelRoles`). A TOML table becomes separate dotted keys in mise, and omp
   has no keys for record entries.
-- Lists that hold objects (for example `toolInterceptor.rules`).
 - Credential settings. omp hides their values, so mise could not tell whether they match.
 
 ## Requirements
@@ -106,6 +105,8 @@ Not supported, and refused with an error that names the key:
 mise run test    # tests against a fake omp in an isolated mise
 mise run check   # selene, lua-language-server and stylua, then the tests
 ```
+
+`mise run check` needs hk 2.2 or newer on `PATH`. mise installs the other tools from `mise.toml`.
 
 The tests never touch your omp. See `AGENTS.md`.
 

@@ -45,7 +45,8 @@ local function is_scalar_list(value)
     return count == #value
 end
 
----Convert one entry of `omp config list --json` to the value a TOML user writes.
+---Convert one entry of `omp config list --json` to the value a TOML user writes. omp's JSON
+---already has the TOML types, so only null and the settings mise cannot declare need handling.
 ---@param key string
 ---@param entry table `{ value?, type, description, redacted? }`
 ---@param null any The JSON null sentinel
@@ -54,29 +55,13 @@ local function to_lua(key, entry, null)
     if entry.redacted then
         error("omp-config: omp hides the value of the credential setting " .. key .. "; it cannot be declared", 0)
     end
-    local value = entry.value
-    if value == nil or value == null then
+    if entry.type == "record" then
+        error("omp-config: " .. key .. " is a record; records cannot be declared in mise.toml", 0)
+    end
+    if entry.value == null then
         return nil
     end
-    local kind = entry.type
-    local ok
-    if kind == "boolean" then
-        ok = type(value) == "boolean"
-    elseif kind == "number" then
-        ok = type(value) == "number"
-    elseif kind == "string" or kind == "enum" then
-        ok = type(value) == "string"
-    elseif kind == "array" then
-        ok = is_scalar_list(value)
-    elseif kind == "record" then
-        error("omp-config: " .. key .. " is a record; records cannot be declared in mise.toml", 0)
-    else
-        error("omp-config: omp reports an unknown type '" .. tostring(kind) .. "' for " .. key, 0)
-    end
-    if not ok then
-        error("omp-config: " .. key .. " holds a value that cannot be written as a " .. kind .. " in mise.toml", 0)
-    end
-    return value
+    return entry.value
 end
 
 ---Read what the global config.yml sets for each key. A key that omp does not know, or that
@@ -110,15 +95,6 @@ end
 local function format_number(key, n)
     if n ~= n or n == math.huge or n == -math.huge then
         error("omp-config: " .. key .. " is not a finite number", 0)
-    end
-    if n == math.floor(n) and math.abs(n) < 2 ^ 53 then
-        return string.format("%.0f", n)
-    end
-    for precision = 15, 17 do
-        local text = string.format("%." .. precision .. "g", n)
-        if tonumber(text) == n then
-            return text
-        end
     end
     return string.format("%.17g", n)
 end

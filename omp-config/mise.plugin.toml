@@ -1,0 +1,3 @@
+[bootstrap-settings]
+requires = ["omp"]
+os = ["linux", "macos"]

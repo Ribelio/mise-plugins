@@ -1,0 +1,18 @@
+[tools]
+hk = "2.2.0"
+lua-language-server = "3.19.2"
+pkl = "0.32.1"
+"aqua:Kampfkarren/selene" = "0.33.0"
+stylua = "2.5.2"
+
+[tasks.test]
+description = "Run the plugin against a fake omp in an isolated mise"
+run = "test/run.sh"
+
+[tasks.format]
+description = "Format Lua files"
+run = "stylua ."
+
+[tasks.check]
+description = "Lint and format-check the Lua files, then run the tests"
+run = ["hk check --all", "test/run.sh"]

@@ -1,0 +1,32 @@
+amends "package://github.com/jdx/hk/releases/download/v2.2.0/hk@2.2.0#/Config.pkl"
+
+local linters = new Mapping<String, Step> {
+    ["lua-check"] {
+        glob = "**/*.lua"
+        check = "lua-language-server --check . --checklevel=Warning"
+    }
+    ["selene"] {
+        glob = "**/*.lua"
+        check = "selene {{files}}"
+    }
+    ["stylua"] {
+        glob = "**/*.lua"
+        check = "stylua --check {{files}}"
+        fix = "stylua {{files}}"
+    }
+}
+
+hooks {
+    ["pre-commit"] {
+        fix = true
+        stash = "git"
+        steps = linters
+    }
+    ["fix"] {
+        fix = true
+        steps = linters
+    }
+    ["check"] {
+        steps = linters
+    }
+}

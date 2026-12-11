@@ -1,0 +1,17 @@
+# selene standard library for mise plugins, on top of Lua 5.1.
+# https://kampfkarren.github.io/selene/usage/std.html
+base: lua51
+globals:
+  # metadata.lua assigns it and each hook file defines a method on it.
+  PLUGIN:
+    any: true
+  RUNTIME:
+    any: true
+  OS_TYPE:
+    property: read-only
+  ARCH_TYPE:
+    property: read-only
+  # mise replaces print with log.info.
+  print:
+    args:
+      - type: "..."

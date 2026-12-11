@@ -1,0 +1,10 @@
+{
+  "todo.backend": {"type": "string", "default": "native"},
+  "theme.dark": {"type": "string", "default": "dark"},
+  "theme.light": {"type": "string", "default": "light"},
+  "startup.quiet": {"type": "boolean", "default": false},
+  "retry.maxRetries": {"type": "number", "default": 10},
+  "statusLine.leftSegments": {"type": "array", "default": ["vim", "model"]},
+  "statusLine.rightSegments": {"type": "array", "default": ["git"]},
+  "auth.broker.token": {"type": "string", "credential": true}
+}

@@ -56,7 +56,7 @@ setup() {
   cp "$root/test/fake-omp" "$c/fakebin/omp"
   export PATH="$c/fakebin:$PATH"
   export OMP_FAKE_STATE="$c/omp-state.json" OMP_FAKE_LOG="$c/omp-calls.log"
-  unset OMP_FAKE_FAIL_INSTALL OMP_FAKE_COLOR
+  unset OMP_FAKE_FAIL_INSTALL
   cat >"$OMP_FAKE_STATE" <<'JSON'
 {
   "markets": [],
@@ -109,9 +109,6 @@ case_installed() {
   m bootstrap packages apply
   eq "$rc" 0
   eq "$(mutating_calls)" ""
-  # omp prints ANSI colour on a terminal; the parser must cope.
-  OMP_FAKE_COLOR=1 m bootstrap packages status
-  has "$out" "installed"
   finish
 }
 
@@ -153,10 +150,6 @@ case_catalog_name_differs_from_repo() {
   m bootstrap packages apply
   [ "$rc" != 0 ] || die "apply of an unregistered catalog name should fail"
   has "$out" "marketplace 'nowhere' is not registered"
-  # A GitHub URL for a registered owner/repo is the same source.
-  config "omp:widget@https://github.com/Acme/tools-repo.git"
-  m bootstrap packages status
-  has "$out" "installed"
   finish
 }
 

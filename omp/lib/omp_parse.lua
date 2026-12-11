@@ -17,12 +17,6 @@ local json = require("json")
 
 local M = {}
 
----@param text string
----@return string
-function M.strip_ansi(text)
-    return (text:gsub("\27%[[%d;]*%a", ""))
-end
-
 -- "kata@Dangerboi/kata-plugin" -> { plugin = "kata", source = "Dangerboi/kata-plugin" }.
 -- A source with no "/" and no ":" is the name of an already registered marketplace.
 ---@param name string
@@ -40,26 +34,12 @@ function M.request(name)
     }
 end
 
--- Lowercase and drop the GitHub URL decoration, so "Owner/Repo", "github:owner/repo"
--- and "https://github.com/owner/repo.git" compare equal.
+-- Case-insensitive, ignoring a trailing "/" and ".git". omp lists a marketplace under the
+-- source this plugin gave `marketplace add`, so no further URL forms are guessed.
 ---@param source string
 ---@return string
 function M.normalize_source(source)
-    local s = source:lower():gsub("^%s+", ""):gsub("%s+$", "")
-    for _, prefix in ipairs({
-        "github:",
-        "https://github.com/",
-        "http://github.com/",
-        "git://github.com/",
-        "ssh://git@github.com/",
-        "git@github.com:",
-    }) do
-        if s:sub(1, #prefix) == prefix then
-            s = s:sub(#prefix + 1)
-            break
-        end
-    end
-    s = s:gsub("/+$", ""):gsub("%.git$", "")
+    local s = source:lower():gsub("/+$", ""):gsub("%.git$", "")
     return s
 end
 
@@ -71,7 +51,6 @@ end
 ---@param text string
 ---@return OmpMarket[]
 function M.marketplaces(text)
-    text = M.strip_ansi(text)
     if text:find("No marketplaces configured", 1, true) then
         return {}
     end
@@ -118,21 +97,15 @@ function M.installed(text)
     end
     local installed = {}
     for _, item in ipairs(data.marketplace) do
-        if
-            type(item) == "table"
-            and item.scope == "user"
-            and type(item.id) == "string"
-            and type(item.entries) == "table"
-        then
-            local entry
+        if item.scope == "user" then
+            local entry = item.entries[1]
             for _, candidate in ipairs(item.entries) do
-                if type(candidate) == "table" and (entry == nil or candidate.scope == "user") then
-                    entry = entry == nil and candidate or (candidate.scope == "user" and candidate or entry)
+                if candidate.scope == "user" then
+                    entry = candidate
+                    break
                 end
             end
-            if entry then
-                installed[item.id] = type(entry.version) == "string" and entry.version or "unknown"
-            end
+            installed[item.id] = entry and type(entry.version) == "string" and entry.version or "unknown"
         end
     end
     return installed
@@ -146,7 +119,6 @@ end
 ---@param text string
 ---@return table<string, OmpUpgrade>
 function M.outdated(text)
-    text = M.strip_ansi(text)
     local outdated, seen = {}, false
     for line in text:gmatch("[^\r\n]+") do
         local id, scope, from, to = line:match("^%[dry%-run%] Would upgrade (%S+) %((%w+)%): (.-) %-> (.+)$")

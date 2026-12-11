@@ -17,12 +17,13 @@ omp settings (`omp config`) are a different plugin type: see `mise-omp-config`.
 
 ## Install
 
-Pin a full commit SHA or a tag. A SHA cannot move.
+Pin a tag. A full commit SHA after the `#` also works and cannot move; mise rejects
+abbreviated SHAs.
 
 ```toml
 # mise.toml
 [bootstrap.plugins]
-omp = "https://github.com/Ribelio/mise-omp#<full-commit-sha>"
+omp = "https://github.com/Ribelio/mise-omp#v0.1.0"
 ```
 
 ```sh
@@ -49,8 +50,10 @@ Tools declared only in a project's `mise.toml` are not visible to plugins.
   registered, such as `"omp:kata@kata-plugin"`. mise-omp never adds a marketplace for a bare name.
 
 The catalog name omp gives a marketplace is often not the repo name. mise-omp reads
-`omp plugin marketplace list` to map the source to the catalog name. Sources are compared
-without case and without the `github:`, `https://github.com/` and `.git` decoration.
+`omp plugin marketplace list` to map the source to the catalog name. A source matches the
+one omp lists, compared without case and ignoring a trailing `/` or `.git`. Write the source the same
+way each time: if you registered a marketplace by hand with another URL form, mise-omp does not
+recognise it and tries to add it again.
 
 ## What it does
 
@@ -95,9 +98,9 @@ Only `omp`, as listed above.
 ## Development
 
 ```sh
-mise install        # hk, pkl, stylua, selene
+mise install        # stylua, selene
 mise run test       # isolated mise against a fake omp; needs jq
-mise run check      # lua-language-server, selene, stylua, then the tests
+mise run check      # lua-language-server, selene, stylua, then the tests; needs hk 2.2+ on PATH
 ```
 
 The tests never touch your real omp. See `AGENTS.md`.

@@ -12,7 +12,7 @@ packages are `"omp:<plugin>@<owner/repo>"`. The settings half lives in a separat
 
 - `hooks/` the four package hooks; `lib/omp_parse.lua` parsing (pure), `lib/omp_cli.lua` runs omp.
 - `types/` LuaCATS types (`mise-plugin.lua` is the jdx template verbatim, plus one timeout comment).
-- `mise.toml` pins hk, pkl, stylua, selene. `mise.lock` is committed.
+- `mise.toml` pins stylua and selene (hk comes from the global tools). `mise.lock` is committed.
 
 ## Test
 

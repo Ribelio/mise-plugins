@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# A fake `omp` for the test suite. State is a JSON file ($OMP_FAKE_STATE); every call is
+# appended to $OMP_FAKE_LOG, and its working directory to $OMP_FAKE_LOG.cwd.
+# It knows only the verbs the plugin may use and exits 2 on anything else.
+set -u
+state=${OMP_FAKE_STATE:?OMP_FAKE_STATE not set}
+log=${OMP_FAKE_LOG:?OMP_FAKE_LOG not set}
+printf '%s\n' "$*" >>"$log"
+printf '%s\n' "$PWD" >>"$log.cwd"
+
+die() {
+  echo "$*" >&2
+  exit "${2:-1}"
+}
+mutate() {
+  local tmp
+  tmp=$(mktemp "$state.XXXXXX") && jq "$@" "$state" >"$tmp" && mv "$tmp" "$state"
+}
+# Catalog version of PLUGIN in the marketplace named CAT.
+catalog_version() {
+  jq -r --arg cat "$2" --arg plugin "$1" \
+    '[.catalogs[] | select(.name == $cat) | .plugins[$plugin] // empty][0] // empty' "$state"
+}
+market_names() { jq -r '.markets[].name' "$state"; }
+
+[ "${1:-}" = plugin ] || die "fake omp: unsupported: $*" 2
+shift
+action=${1:-}
+[ $# -gt 0 ] && shift
+scope="" dry=0 force=0 json=0 pos=()
+while [ $# -gt 0 ]; do
+  case $1 in
+  --scope) scope=${2:-}; shift ;;
+  --scope=*) scope=${1#*=} ;;
+  --dry-run) dry=1 ;;
+  --force) force=1 ;;
+  --json) json=1 ;;
+  -*) die "fake omp: unsupported flag $1" 2 ;;
+  *) pos+=("$1") ;;
+  esac
+  shift
+done
+
+case $action in
+list)
+  [ $json = 1 ] || die "fake omp: only list --json is faked" 2
+  jq '{npm: [], marketplace: [.installed[] | {id, scope, entries: [{scope, installPath: "/fake", version}]}]}' "$state"
+  ;;
+marketplace)
+  sub=${pos[0]:-list}
+  case $sub in
+  list)
+    if [ "$(jq '.markets | length' "$state")" = 0 ]; then
+      echo "No marketplaces configured"
+    elif [ -n "${OMP_FAKE_COLOR:-}" ]; then
+      printf '\033[1mConfigured Marketplaces:\n\033[0m\n'
+      jq -r '.markets[] | "  \u001b[36m\(.name)\u001b[39m  \u001b[2m\(.source)\u001b[22m"' "$state"
+    else
+      printf 'Configured Marketplaces:\n\n'
+      jq -r '.markets[] | "  \(.name)  \(.source)"' "$state"
+    fi
+    ;;
+  add)
+    src=${pos[1]:-}
+    [ -n "$src" ] || die "Usage: omp plugin marketplace add <source>"
+    name=$(jq -r --arg s "$src" '.catalogs[$s].name // empty' "$state")
+    [ -n "$name" ] || die "Failed to add marketplace: no catalog at $src"
+    jq -e --arg s "$src" '.markets[] | select(.source == $s)' "$state" >/dev/null && die "Failed to add marketplace: $src already added"
+    mutate --arg n "$name" --arg s "$src" '.markets += [{name: $n, source: $s}]'
+    echo "Added marketplace: $src"
+    ;;
+  update) echo "Updated $(jq '.markets | length' "$state") marketplace(s)" ;;
+  *) die "fake omp: marketplace $sub must not be called" 3 ;;
+  esac
+  ;;
+install)
+  id=${pos[0]:-}
+  plugin=${id%@*} cat=${id##*@}
+  [ "$plugin" != "$id" ] || die "fake omp: install wants <plugin>@<marketplace>" 2
+  [ "${scope:-user}" = user ] || [ "$scope" = project ] || die "bad scope $scope"
+  market_names | grep -qxF -- "$cat" || die "Failed to install $id: marketplace $cat not found"
+  version=$(catalog_version "$plugin" "$cat")
+  [ -n "$version" ] || die "Failed to install $id: plugin $plugin not in $cat"
+  case " ${OMP_FAKE_FAIL_INSTALL:-} " in *" $plugin "*) die "Failed to install $id: simulated failure" ;; esac
+  if [ $force = 0 ] && jq -e --arg id "$id" --arg s "${scope:-user}" '.installed[] | select(.id == $id and .scope == $s)' "$state" >/dev/null; then
+    die "Failed to install $id: already installed. Use force option"
+  fi
+  if [ $dry = 1 ]; then
+    echo "[dry-run] Would install $id"
+  else
+    mutate --arg id "$id" --arg s "${scope:-user}" --arg v "$version" \
+      '.installed |= (map(select(.id != $id or .scope != $s)) + [{id: $id, scope: $s, version: $v}])'
+    echo "Installed $plugin from $cat ($version)"
+  fi
+  ;;
+uninstall)
+  id=${pos[0]:-}
+  jq -e --arg id "$id" --arg s "${scope:-user}" '.installed[] | select(.id == $id and .scope == $s)' "$state" >/dev/null ||
+    die "Failed to uninstall $id: not installed"
+  if [ $dry = 1 ]; then
+    echo "[dry-run] Would uninstall $id"
+  else
+    mutate --arg id "$id" --arg s "${scope:-user}" '.installed |= map(select(.id != $id or .scope != $s))'
+    echo "Uninstalled $id"
+  fi
+  ;;
+upgrade)
+  if [ ${#pos[@]} = 0 ]; then
+    [ $dry = 1 ] || die "fake omp: upgrade without an id must be a dry run" 2
+    n=0
+    while IFS=$'\t' read -r id sc from; do
+      to=$(catalog_version "${id%@*}" "${id##*@}")
+      if [ -n "$to" ] && [ "$to" != "$from" ]; then
+        echo "[dry-run] Would upgrade $id ($sc): $from -> $to"
+        n=$((n + 1))
+      fi
+    done < <(jq -r '.installed[] | [.id, .scope, .version] | @tsv' "$state")
+    [ $n -gt 0 ] || echo "[dry-run] All marketplace plugins are up to date"
+  else
+    [ $dry = 0 ] || die "fake omp: upgrade <id> --dry-run is not faked" 2
+    id=${pos[0]}
+    to=$(catalog_version "${id%@*}" "${id##*@}")
+    mutate --arg id "$id" --arg s "${scope:-user}" --arg v "$to" \
+      '.installed |= map(if .id == $id and .scope == $s then .version = $v else . end)'
+    echo "Upgraded $id (${scope:-user}) to $to"
+  fi
+  ;;
+*) die "fake omp: $action must not be called" 3 ;;
+esac

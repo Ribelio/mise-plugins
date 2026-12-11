@@ -1,0 +1,4 @@
+[package-manager]
+requires = ["omp"]
+supports_version_pins = false
+os = ["linux", "macos"]

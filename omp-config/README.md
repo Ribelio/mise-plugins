@@ -17,13 +17,13 @@ Pin a tag or a full commit SHA (mise rejects abbreviated SHAs). In `mise.toml`:
 experimental = true
 
 [bootstrap.plugins]
-omp-config = "https://github.com/Ribelio/mise-omp-config#v0.1.0"
+omp-config = "https://github.com/Ribelio/mise-omp-config#v0.2.0"
 ```
 
 Then `mise bootstrap plugins apply`. Or install it once by hand:
 
 ```sh
-mise plugins install omp-config 'https://github.com/Ribelio/mise-omp-config#v0.1.0'
+mise plugins install omp-config 'https://github.com/Ribelio/mise-omp-config#v0.2.0'
 ```
 
 The plugin must be installed under the name `omp-config`; that is the name you write in the section.
@@ -38,6 +38,9 @@ Write omp's dotted setting keys under `[bootstrap.settings.omp-config]`:
 "startup.quiet" = true
 "retry.maxRetries" = 3
 "statusLine.leftSegments" = ["model", "git"]
+
+[bootstrap.settings.omp-config.systemPromptTemplates]
+"gemini-4-hydrogen" = "~/.omp/agent/system-prompt-hydrogen.md"
 ```
 
 List the keys with `omp config list`. Then:
@@ -76,11 +79,15 @@ matches and nothing is written again. If you do not want a pin, leave the key ou
 
 mise compares values by type: `4` and `"4"` differ. Declare each key with the TOML type omp uses.
 
+Record settings (such as `systemPromptTemplates` or `modelRoles`) are declared one entry per key
+under `[bootstrap.settings.omp-config.<record>]`. On write, declared entries are merged into the
+current record in `config.yml`, leaving undeclared entries alone.
+
 Not supported, and refused with an error that names the key:
 
-- Records (for example `modelRoles`). A TOML table becomes separate dotted keys in mise, and omp
-  has no keys for record entries.
-- Credential settings. omp hides their values, so mise could not tell whether they match.
+- Bare record keys (declaring `modelRoles = ...` directly instead of individual entries).
+- Credential settings (scalar or record). omp hides their values, so mise could not tell whether
+  they match.
 
 ## Requirements
 

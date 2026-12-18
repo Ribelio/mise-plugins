@@ -20,18 +20,18 @@ shift 2 || true
 
 # jq: parse a raw `set` argument for a setting type, as omp's Setting.parse does.
 parse_jq='
-def parse($type; $raw):
+def parse($kind; $raw):
   ($raw | gsub("^\\s+|\\s+$"; "")) as $n
-  | if $type == "boolean" then
+  | if $kind == "boolean" then
       ({"true":true,"1":true,"yes":true,"on":true,"false":false,"0":false,"no":false,"off":false}) as $map
       | ($n | ascii_downcase) as $l
       | if $map | has($l) then $map[$l] else error("Invalid boolean value: " + $raw) end
-    elif $type == "number" then
+    elif $kind == "number" then
       (try ($n | tonumber) catch error("Invalid number: " + $raw))
-    elif $type == "array" or $type == "record" then
-      (try ($n | fromjson) catch error("Invalid " + $type + " JSON: " + $raw)) as $v
-      | if ($type == "array" and ($v | type) == "array") or ($type == "record" and ($v | type) == "object")
-        then $v else error("Invalid " + $type + " JSON: " + $raw) end
+    elif $kind == "array" or $kind == "record" then
+      (try ($n | fromjson) catch error("Invalid " + $kind + " JSON: " + $raw)) as $v
+      | if ($kind == "array" and ($v | type) == "array") or ($kind == "record" and ($v | type) == "object")
+        then $v else error("Invalid " + $kind + " JSON: " + $raw) end
     else
       (if ($n | startswith("\"")) then (try ($n | fromjson) catch $n) else $n end)
       | if type == "string" then . else $n end

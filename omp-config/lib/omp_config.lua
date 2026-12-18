@@ -45,23 +45,58 @@ local function is_scalar_list(value)
     return count == #value
 end
 
----Convert one entry of `omp config list --json` to the value a TOML user writes. omp's JSON
----already has the TOML types, so only null and the settings mise cannot declare need handling.
+---@param args string Extra flags after `omp config list --json` (empty or `" --scope global"`)
+---@return table<string, table>
+local function list_json(args)
+    local label = "omp config list --json" .. args
+    local out = run(label, label)
+    local ok, data = pcall(json.decode, out)
+    if not ok or type(data) ~= "table" then
+        error("omp-config: `" .. label .. "` did not print a JSON object", 0)
+    end
+    return data
+end
+
 ---@param key string
 ---@param entry table `{ value?, type, description, redacted? }`
----@param null any The JSON null sentinel
----@return SettingValue|nil value nil when the setting is unset
-local function to_lua(key, entry, null)
+local function refuse_unwritable(key, entry)
     if entry.redacted then
         error("omp-config: omp hides the value of the credential setting " .. key .. "; it cannot be declared", 0)
     end
     if entry.type == "record" then
-        error("omp-config: " .. key .. " is a record; records cannot be declared in mise.toml", 0)
+        error(
+            "omp-config: "
+                .. key
+                .. " is a record; declare individual entries under [bootstrap.settings.omp-config."
+                .. key
+                .. "]",
+            0
+        )
     end
-    if entry.value == null then
-        return nil
+end
+
+---Find the omp record setting that `key` addresses an entry of, if any.
+---Takes the longest matching record prefix so dotted record names and dotted entry names both work.
+---@param key string
+---@param defs table<string, table>
+---@return string|nil record_key
+---@return string|nil entry_key
+---@return table|nil def
+local function resolve_record_entry(key, defs)
+    local best_record, best_entry, best_def
+    for def_key, def in pairs(defs) do
+        if type(def) == "table" and def.type == "record" then
+            local prefix = def_key .. "."
+            if key:sub(1, #prefix) == prefix and #key > #prefix then
+                if not best_record or #def_key > #best_record then
+                    best_record = def_key
+                    best_entry = key:sub(#prefix + 1)
+                    best_def = def
+                end
+            end
+        end
     end
-    return entry.value
+    return best_record, best_entry, best_def
 end
 
 ---Read what the global config.yml sets for each key. A key that omp does not know, or that
@@ -69,19 +104,43 @@ end
 ---@param keys string[]
 ---@return table<string, SettingValue>
 function M.read(keys)
-    local out = run("omp config list --json --scope global", "omp config list --json --scope global")
-    local ok, data = pcall(json.decode, out)
-    if not ok or type(data) ~= "table" then
-        error("omp-config: `omp config list --json --scope global` did not print a JSON object", 0)
-    end
+    local data = list_json(" --scope global")
     local null = json.decode("null")
+    local defs
     local values = {}
     for _, key in ipairs(keys) do
         local entry = data[key]
         if type(entry) == "table" then
-            local value = to_lua(key, entry, null)
-            if value ~= nil then
-                values[key] = value
+            refuse_unwritable(key, entry)
+            if entry.value ~= nil and entry.value ~= null then
+                values[key] = entry.value
+            end
+        else
+            if not defs then
+                defs = list_json("")
+            end
+            local def = defs[key]
+            if type(def) == "table" then
+                refuse_unwritable(key, def)
+            else
+                local record_key, entry_key, record_def = resolve_record_entry(key, defs)
+                if record_key and entry_key and record_def then
+                    local global_record = data[record_key]
+                    if record_def.redacted or (type(global_record) == "table" and global_record.redacted) then
+                        error(
+                            "omp-config: omp hides the value of the credential setting "
+                                .. record_key
+                                .. "; it cannot be declared",
+                            0
+                        )
+                    end
+                    if type(global_record) == "table" and type(global_record.value) == "table" then
+                        local value = global_record.value[entry_key]
+                        if value ~= nil and value ~= null then
+                            values[key] = value
+                        end
+                    end
+                end
             end
         end
     end
@@ -127,16 +186,139 @@ local function format_value(key, value)
     error("omp-config: " .. key .. " must be a boolean, number, string or list of those", 0)
 end
 
----Set one key in the global config.yml with `omp config set`.
+---Validate a record entry value and report whether it is an empty list.
 ---@param key string
 ---@param value SettingValue
-function M.write(key, value)
+---@return boolean is_empty_list
+local function validate_record_entry_value(key, value)
+    local kind = type(value)
+    if kind == "boolean" or kind == "string" then
+        return false
+    elseif kind == "number" then
+        format_number(key, value)
+        return false
+    elseif is_scalar_list(value) then
+        return next(value) == nil
+    end
+    error("omp-config: " .. key .. " must be a boolean, number, string or list of those", 0)
+end
+
+---Encode a record table as a JSON object with sorted keys for deterministic output.
+---`empty_lists` marks keys whose empty Lua table `{}` must serialize as `[]` rather than `{}`.
+---@param record table<string, any>
+---@param empty_lists table<string, boolean>
+---@return string
+local function encode_record(record, empty_lists)
+    local sorted = {}
+    for k in pairs(record) do
+        sorted[#sorted + 1] = k
+    end
+    table.sort(sorted)
+    local parts = {}
+    for i, k in ipairs(sorted) do
+        local v = record[k]
+        local encoded
+        if empty_lists[k] then
+            encoded = "[]"
+        elseif type(v) == "number" then
+            encoded = format_number(k, v)
+        else
+            encoded = json.encode(v)
+        end
+        parts[i] = json.encode(k) .. ":" .. encoded
+    end
+    return "{" .. table.concat(parts, ",") .. "}"
+end
+
+---@param key string
+---@param value SettingValue
+local function write_scalar(key, value)
     local text = format_value(key, value)
     run(
         "omp config set " .. key,
         'omp config set -- "$MISE_OMP_CONFIG_KEY" "$MISE_OMP_CONFIG_VALUE"',
         { MISE_OMP_CONFIG_KEY = key, MISE_OMP_CONFIG_VALUE = text }
     )
+end
+
+---Apply a batch of changes to the global config.yml with `omp config set`.
+---Changes to entries of the same record are merged into the current record and written once.
+---@param changes SettingsChange[]
+function M.write_all(changes)
+    if #changes == 0 then
+        return
+    end
+    local defs = list_json("")
+    local null = json.decode("null")
+    local global
+    local written_records = {}
+
+    for i, change in ipairs(changes) do
+        local key = change.key
+        local def = defs[key]
+        if type(def) == "table" then
+            refuse_unwritable(key, def)
+            write_scalar(key, change.to)
+        else
+            local record_key, entry_key, record_def = resolve_record_entry(key, defs)
+            if record_key and entry_key and record_def then
+                if not written_records[record_key] then
+                    written_records[record_key] = true
+                    if not global then
+                        global = list_json(" --scope global")
+                    end
+                    local global_record = global[record_key]
+                    if record_def.redacted or (type(global_record) == "table" and global_record.redacted) then
+                        error(
+                            "omp-config: omp hides the value of the credential setting "
+                                .. record_key
+                                .. "; it cannot be declared",
+                            0
+                        )
+                    end
+                    local merged = {}
+                    if type(global_record) == "table" and type(global_record.value) == "table" then
+                        for existing_k, existing_v in pairs(global_record.value) do
+                            if existing_v ~= null then
+                                merged[existing_k] = existing_v
+                            end
+                        end
+                    end
+                    local empty_lists = {}
+                    for j = i, #changes do
+                        local c = changes[j]
+                        local rk, ek = resolve_record_entry(c.key, defs)
+                        if rk == record_key and ek then
+                            local is_empty = validate_record_entry_value(c.key, c.to)
+                            merged[ek] = c.to
+                            if is_empty then
+                                empty_lists[ek] = true
+                            else
+                                empty_lists[ek] = nil
+                            end
+                        end
+                    end
+                    run(
+                        "omp config set " .. record_key,
+                        'omp config set -- "$MISE_OMP_CONFIG_KEY" "$MISE_OMP_CONFIG_VALUE"',
+                        {
+                            MISE_OMP_CONFIG_KEY = record_key,
+                            MISE_OMP_CONFIG_VALUE = encode_record(merged, empty_lists),
+                        }
+                    )
+                end
+            else
+                write_scalar(key, change.to)
+            end
+        end
+    end
+end
+
+---Set one key in the global config.yml with `omp config set`.
+---@param key string
+---@param value SettingValue
+function M.write(key, value)
+    M.write_all({ { key = key, to = value } })
 end
 
 return M

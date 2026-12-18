@@ -238,9 +238,53 @@ EOT
     assert_global '{}'
 }
 
+test_record_entries_merge_and_preserve_undeclared() {
+    local defs
+    defs="$(jq -c '. + {
+        "systemPromptTemplates": {"type":"record","default":{}},
+        "edit.modelVariants": {"type":"record","default":{}},
+        "retry.fallbackChains": {"type":"record","default":{}}
+    }' "$plugin_dir/test/defs.json")"
+    new_case '{"systemPromptTemplates":{"existing":"~/keep.md"}}' "$defs" <<'EOT'
+[bootstrap.settings.omp-config.systemPromptTemplates]
+"gemini-4-hydrogen" = "~/.omp/agent/system-prompt-hydrogen.md"
+"gemini-3.8-flash" = "~/.omp/agent/flash.md"
+
+[bootstrap.settings.omp-config."edit.modelVariants"]
+"gemini-3.8-flash" = "patch"
+
+[bootstrap.settings.omp-config."retry.fallbackChains"]
+"empty-chain" = []
+EOT
+    m bootstrap settings status --missing omp-config
+    assert_rc 1
+    m bootstrap settings apply --dry-run omp-config
+    assert_rc 0
+    assert_out_has 'would set omp-config: systemPromptTemplates.gemini-4-hydrogen'
+    assert_sets
+    m bootstrap settings apply omp-config
+    assert_rc 0
+    assert_sets \
+        'config set -- systemPromptTemplates {"existing":"~/keep.md","gemini-3.8-flash":"~/.omp/agent/flash.md","gemini-4-hydrogen":"~/.omp/agent/system-prompt-hydrogen.md"}' \
+        'config set -- edit.modelVariants {"gemini-3.8-flash":"patch"}' \
+        'config set -- retry.fallbackChains {"empty-chain":[]}'
+    assert_calls_from_home
+    m bootstrap settings status --missing omp-config
+    assert_rc 0
+    assert_global '{"systemPromptTemplates":{"existing":"~/keep.md","gemini-3.8-flash":"~/.omp/agent/flash.md","gemini-4-hydrogen":"~/.omp/agent/system-prompt-hydrogen.md"},"edit.modelVariants":{"gemini-3.8-flash":"patch"},"retry.fallbackChains":{"empty-chain":[]}}'
+    # Second apply is a no-op.
+    m bootstrap settings apply omp-config
+    assert_rc 0
+    assert_sets \
+        'config set -- systemPromptTemplates {"existing":"~/keep.md","gemini-3.8-flash":"~/.omp/agent/flash.md","gemini-4-hydrogen":"~/.omp/agent/system-prompt-hydrogen.md"}' \
+        'config set -- edit.modelVariants {"gemini-3.8-flash":"patch"}' \
+        'config set -- retry.fallbackChains {"empty-chain":[]}'
+}
+
 test_unwritable_values_are_refused() {
     new_case '{"auth.broker.token":"s3cret","modelRoles":{"default":"a"}}' "$(jq -c '. + {
-        "modelRoles": {"type":"record","default":{}}}' "$plugin_dir/test/defs.json")" < /dev/null
+        "modelRoles": {"type":"record","default":{}},
+        "images.urls.credentials": {"type":"record","default":{},"credential":true}}' "$plugin_dir/test/defs.json")" < /dev/null
     declare <<'EOT'
 "auth.broker.token" = "x"
 EOT
@@ -255,6 +299,13 @@ EOT
     m bootstrap settings status --missing omp-config
     assert_rc_nonzero
     assert_out_has 'modelRoles is a record'
+    declare <<'EOT'
+"images.urls.credentials.example" = "s3cret"
+EOT
+    m bootstrap settings status --missing omp-config
+    assert_rc_nonzero
+    assert_out_has 'images.urls.credentials'
+    assert_out_has 'credential'
     assert_sets
     assert_calls_from_home
 }
@@ -291,6 +342,7 @@ run_test test_differing_values_are_written
 run_test test_declared_default_settles
 run_test test_awkward_values_round_trip
 run_test test_unknown_key_errors
+run_test test_record_entries_merge_and_preserve_undeclared
 run_test test_unwritable_values_are_refused
 run_test test_experimental_off_reports_the_gate
 run_test test_missing_omp_reports_the_plugin_cannot_run

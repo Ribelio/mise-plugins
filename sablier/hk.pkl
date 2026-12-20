@@ -1,0 +1,13 @@
+amends "file:///home/paco/.local/share/dotfiles/hk/base.pkl"
+import "hk:/Builtins.pkl"
+
+steps {
+  ["lua-check"] {
+    glob = List("**/*.lua", ".luarc.json")
+    // Whole-workspace run: LuaLS resolves require() and the types/ library across files.
+    check = "lua-language-server --check . --checklevel=Warning 2>&1 | tee /dev/stderr | grep -q 'no problems found'"
+  }
+  // types/ holds the upstream LuaCATS stubs verbatim; their unused locals are the type declarations.
+  ["selene"] = (Builtins.selene) { exclude = List("types/**") }
+  ["stylua"] = Builtins.stylua
+}

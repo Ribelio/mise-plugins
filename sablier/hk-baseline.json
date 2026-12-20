@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "findings": [
+    {"step":"shellcheck","path":"test/fake-docker","rule":"SC2016","message":"Expressions don't expand in single quotes, use double quotes for that.","count":4},
+    {"step":"shellcheck","path":"test/run.sh","rule":"SC2015","message":"Note that A && B || C is not if-then-else. C may run when A is true."},
+    {"step":"shellcheck","path":"test/run.sh","rule":"SC2016","message":"Expressions don't expand in single quotes, use double quotes for that.","count":2}
+  ]
+}

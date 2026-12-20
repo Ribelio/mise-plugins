@@ -1,6 +1,0 @@
-{
-  "version": 1,
-  "findings": [
-    {"step":"shellcheck","path":"test/fake-omp","rule":"SC2016","message":"Expressions don't expand in single quotes, use double quotes for that.","count":4}
-  ]
-}

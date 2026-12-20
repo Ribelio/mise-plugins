@@ -1,0 +1,24 @@
+amends "file:///home/paco/.local/share/dotfiles/hk/base.pkl"
+import "hk:/Builtins.pkl"
+
+// Each plugin is its own Lua workspace (.luarc.json, selene.toml, stylua.toml at its root),
+// so the Lua steps run once per plugin directory with the files relative to it.
+steps {
+  ["lua-check"] {
+    glob = List("**/*.lua", "**/.luarc.json")
+    workspace_indicator = ".luarc.json"
+    dir = "{{workspace}}"
+    // Whole-plugin run: LuaLS resolves require() and the types/ library across files.
+    check = "lua-language-server --check . --checklevel=Warning 2>&1 | tee /dev/stderr | grep -q 'no problems found'"
+  }
+  // types/ holds the upstream LuaCATS stubs verbatim; their unused locals are the type declarations.
+  ["selene"] = (Builtins.selene) {
+    exclude = List("**/types/**")
+    workspace_indicator = "selene.toml"
+    dir = "{{workspace}}"
+  }
+  ["stylua"] = (Builtins.stylua) {
+    workspace_indicator = "stylua.toml"
+    dir = "{{workspace}}"
+  }
+}

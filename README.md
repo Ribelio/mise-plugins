@@ -1,0 +1,57 @@
+# mise-plugins
+
+[mise](https://mise.jdx.dev) plugins for the tools I use, one directory per plugin. They share one
+set of tool pins, lint and format checks (hk), CI workflow and licence; each plugin keeps its own
+README, tests and release tags.
+
+| Plugin | What it is | Latest tag |
+| --- | --- | --- |
+| [`omp`](omp/README.md) | Package manager plugin for [omp](https://github.com/can1357/oh-my-pi) marketplace plugins | `omp-v0.1.0` |
+| [`omp-config`](omp-config/README.md) | Settings plugin: declare `omp config` values in `mise.toml` | `omp-config-v0.2.0` |
+| [`sablier`](sablier/README.md) | Package manager plugin for [Sablier](https://sablierapp.dev) groups | `sablier-v0.2.0` |
+
+## Install
+
+A plugin installs from its subdirectory of this repository. Tags are prefixed with the plugin
+name, so pin one with `?ref=<plugin>-vX.Y.Z`:
+
+```text
+git::https://github.com/Ribelio/mise-plugins.git//<plugin>?ref=<plugin>-vX.Y.Z
+```
+
+By hand, or in `mise.toml` (the plugin's README says which section and name it expects):
+
+```sh
+mise plugins install omp-config 'git::https://github.com/Ribelio/mise-plugins.git//omp-config?ref=omp-config-v0.2.0'
+mise plugins install package:omp 'git::https://github.com/Ribelio/mise-plugins.git//omp?ref=omp-v0.1.0'
+mise plugins install package:sablier 'git::https://github.com/Ribelio/mise-plugins.git//sablier?ref=sablier-v0.2.0'
+```
+
+```toml
+# mise.toml
+[bootstrap.plugins]
+omp = "git::https://github.com/Ribelio/mise-plugins.git//omp?ref=omp-v0.1.0"
+sablier = "git::https://github.com/Ribelio/mise-plugins.git//sablier?ref=sablier-v0.2.0"
+omp-config = "git::https://github.com/Ribelio/mise-plugins.git//omp-config?ref=omp-config-v0.2.0"
+```
+
+## Develop
+
+This is a mise monorepo: the root `mise.toml` pins `lua-language-server`, `stylua` and `selene`
+and defines the `test` task template every plugin extends; `mise.lock` is the one lockfile.
+
+```sh
+mise run check              # hk (LuaLS, selene, stylua per plugin), then every plugin's suite
+mise run fix                # format the Lua
+mise run //omp:test         # one plugin's isolated suite
+mise run '//...:test'       # every plugin's suite
+```
+
+`hk check --all` needs hk 2.18 or newer on `PATH`.
+
+Each plugin needs `metadata.lua` and `hooks/` at its own directory root, which is what the
+subdirectory install above relies on.
+
+## Licence
+
+[MIT](LICENSE).

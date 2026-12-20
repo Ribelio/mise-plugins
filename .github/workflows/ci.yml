@@ -1,0 +1,53 @@
+# The checks mise's "Publishing plugins" asks for, on every OS the READMEs list (Linux):
+# lint once for the whole repository, each plugin's isolated suite on every push, and the
+# suite against the published tag itself on every release.
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["*-v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      # hk comes from the developer's global tools (AGENTS.md); lua-language-server, selene and
+      # stylua are pinned in the root mise.toml.
+      - run: mise use -g hk@2.18.0
+      - run: hk check --all
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: [omp, omp-config, sablier]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - run: mise run //${{ matrix.plugin }}:test
+
+  # Only sablier's suite can install a published revision (SABLIER_PLUGIN_URL).
+  release:
+    if: startsWith(github.ref, 'refs/tags/sablier-v')
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - name: Suite against the published tag, not the checkout
+        run: SABLIER_PLUGIN_URL="git::https://github.com/${GITHUB_REPOSITORY}.git//sablier?ref=${GITHUB_REF_NAME}" mise run //sablier:test

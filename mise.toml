@@ -1,0 +1,25 @@
+monorepo_root = true
+
+[monorepo]
+config_roots = ["*"]
+lockfile = true
+
+# Every plugin lints and formats its Lua with these (hk.pkl runs them per plugin directory).
+[tools]
+lua-language-server = "3.19.2"
+stylua = "2.5.2"
+"aqua:Kampfkarren/selene" = "0.33.0"
+
+# The suite is the same script in every plugin; each plugin's mise.toml extends this and
+# adds its own description.
+[task_templates.test]
+run = "test/run.sh"
+
+# Lint and format-check every plugin once, then run every plugin's suite.
+[tasks.check]
+description = "Lint and format-check the Lua of every plugin, then run every suite"
+run = ["hk check --all", "mise run '//...:test'"]
+
+[tasks.fix]
+description = "Format the Lua of every plugin"
+run = "hk fix --all"

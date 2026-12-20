@@ -19,22 +19,40 @@ local function run(label, command, opts)
     return out
 end
 
+---@param dir string
+---@return boolean
+local function has_fnox(dir)
+    local cur = dir
+    while true do
+        if file.exists(file.join_path(cur, "fnox.toml")) then
+            return true
+        end
+        if cur == "/" then
+            return false
+        end
+        cur = cur:match("^(.*)/[^/]*$")
+        if not cur or cur == "" then
+            cur = "/"
+        end
+    end
+end
+
 ---`docker compose` for the project in dir. Compose interpolates the whole file for every
----subcommand, so a stack whose secrets live in its fnox.toml needs them even to read its config.
+---subcommand, so a stack whose secrets live in a fnox.toml here or above needs fnox even to read it.
 ---@param dir string
 ---@return string
 local function compose(dir)
-    if file.exists(file.join_path(dir, "fnox.toml")) then
+    if has_fnox(dir) then
         return "fnox exec -- docker compose"
     end
     return "docker compose"
 end
 
----Read the compose project in dir: its name, its Sablier groups and each service's config hash.
----Two read-only compose calls.
+---Read the compose project's name and Sablier groups in dir (one read-only compose call).
+---Hashes are loaded separately with M.hashes so stacks with no matching groups skip a second call.
 ---@param dir string
 ---@return SablierProject
-function M.project(dir)
+function M.project_config(dir)
     local c = compose(dir)
     local config = json.decode(run(c .. " config", c .. " config --format json", { cwd = dir, timeout = 60 }))
     local groups = {}
@@ -50,6 +68,14 @@ function M.project(dir)
     for _, services in pairs(groups) do
         table.sort(services)
     end
+    return { dir = dir, name = config.name, groups = groups, hashes = {} }
+end
+
+---Read each service's current compose config hash in dir.
+---@param dir string
+---@return table<string, string>
+function M.hashes(dir)
+    local c = compose(dir)
     -- One "<service> <hash>" line per service: the hash compose stores in the
     -- com.docker.compose.config-hash label of a container it creates now.
     local hashes = {}
@@ -57,7 +83,7 @@ function M.project(dir)
     for service, hash in out:gmatch("(%S+) (%S+)") do
         hashes[service] = hash
     end
-    return { dir = dir, name = config.name, groups = groups, hashes = hashes }
+    return hashes
 end
 
 ---Every container of a compose project, running or not, leaving out `compose run` one-offs.

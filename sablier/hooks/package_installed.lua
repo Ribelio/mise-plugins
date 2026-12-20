@@ -12,14 +12,13 @@ local project = require("sablier_project")
 ---@param ctx PackageInstalledCtx
 ---@return PackageInstalledResult
 function PLUGIN:PackageInstalled(ctx)
-    local dir = project.find_dir(project.cwd())
-    local p = dir and docker.project(dir)
-    local containers = p and docker.containers(p.name) or {}
+    local res = project.resolver(docker)
     local counts -- by label, read only if a group needs it
     local results = {}
     for _, pkg in ipairs(ctx.packages) do
-        local g = p and group.compare(p, containers, pkg.name)
-        if g and #g.services > 0 then
+        local p, reason = res:resolve(pkg.name)
+        if p then
+            local g = res:compare(p, pkg.name)
             if #g.missing > 0 and #g.missing < #g.services then
                 -- mise shows no version for a missing package, so say what is there.
                 print(pkg.name .. ": " .. group.describe(g) .. "; none for " .. table.concat(g.missing, " "))
@@ -33,7 +32,9 @@ function PLUGIN:PackageInstalled(ctx)
         else
             counts = counts or docker.group_counts()
             local count = counts[pkg.name]
-            local where = p and "the compose file here has no such group" or "no compose file here"
+            local where = reason == "not_in_single" and "the compose file here has no such group"
+                or reason == "not_in_monorepo" and ("no compose project under " .. res.monorepo_root .. " has such a group")
+                or "no compose file here"
             table.insert(results, {
                 name = pkg.name,
                 state = count and "installed" or "missing",

@@ -190,9 +190,18 @@ local json = {}
 
 -- file module --------------------------------------------------------
 
+---@class FileStat
+---@field size integer
+---@field is_file boolean
+---@field is_dir boolean
+---@field is_symlink boolean
+---@field mode? string
+
 ---@class file
 ---@field read fun(path: string): string Read file contents
 ---@field exists fun(path: string): boolean Check if a file exists
+---@field stat fun(path: string): FileStat? Inspect a path
+---@field glob fun(pattern: string): string[] Paths matching a glob pattern, sorted
 ---@field symlink fun(src: string, dst: string) Create a symbolic link
 ---@field join_path fun(...: string): string Join path components
 local file = {}

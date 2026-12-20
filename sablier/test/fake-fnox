@@ -6,8 +6,19 @@ set -u
   echo "fake fnox: unsupported: $*" >&2
   exit 2
 }
-[ -f fnox.toml ] || {
-  echo "fake fnox: no fnox.toml in $PWD" >&2
+dir=$PWD
+found=0
+while true; do
+  if [ -f "$dir/fnox.toml" ]; then
+    found=1
+    break
+  fi
+  [ "$dir" = / ] && break
+  dir=${dir%/*}
+  [ -n "$dir" ] || dir=/
+done
+[ "$found" = 1 ] || {
+  echo "fake fnox: no fnox.toml in $PWD or above" >&2
   exit 1
 }
 shift 2

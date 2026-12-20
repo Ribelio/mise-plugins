@@ -1,5 +1,4 @@
 local docker = require("sablier_docker")
-local group = require("sablier_group")
 local project = require("sablier_project")
 
 ---Recreate, still stopped, the containers of each group whose compose config changed. A running
@@ -8,10 +7,18 @@ local project = require("sablier_project")
 ---@param self Plugin
 ---@param ctx PackageActionCtx
 function PLUGIN:PackageUpgrade(ctx)
-    local p = docker.project(project.require_dir())
-    local containers = docker.containers(p.name)
+    local res = project.resolver(docker)
+    local targets = {}
     for _, pkg in ipairs(ctx.packages) do
-        for _, c in ipairs(group.compare(p, containers, pkg.name).stale) do
+        local p, reason = res:resolve(pkg.name)
+        if p then
+            table.insert(targets, { name = pkg.name, project = p })
+        elseif reason == "no_project" or reason == "not_in_monorepo" then
+            res:require_project(pkg.name)
+        end
+    end
+    for _, target in ipairs(targets) do
+        for _, c in ipairs(res:compare(target.project, target.name).stale) do
             -- Read again right before acting: Sablier may have started it since the listing.
             local state = docker.state(c.name)
             if state ~= "created" and state ~= "exited" then
@@ -20,7 +27,7 @@ function PLUGIN:PackageUpgrade(ctx)
                 print("would recreate " .. c.name .. " (stopped) from the changed config of " .. c.service)
             else
                 print("recreating " .. c.name .. " (stopped) from the changed config of " .. c.service)
-                docker.create(p.dir, { c.service })
+                docker.create(target.project.dir, { c.service })
             end
         end
     end

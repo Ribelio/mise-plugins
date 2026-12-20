@@ -57,23 +57,24 @@ services:
 ## Which compose project
 
 A package entry has no option for a path, and mise tells a package plugin nothing about the
-config file that declared it. A stack's `mise.toml` is active only when mise runs in that
-directory or below it, so this plugin uses the compose project there: the nearest directory, from
-mise's working directory up, that holds `compose.yaml`, `compose.yml`, `docker-compose.yaml` or
-`docker-compose.yml`, which is where `docker compose` itself looks.
+config file that declared it. This plugin looks in two places, in order:
 
-Declare each group in the `mise.toml` next to the compose file that defines it, and run
-`apply` in that directory. If there is no compose file, or the project has no service in the
-group, `apply` fails and says so. It never guesses another project.
+1. **Nearest ancestor.** The nearest directory, from mise's working directory up, that holds
+   `compose.yaml`, `compose.yml`, `docker-compose.yaml` or `docker-compose.yml` — the same search
+   `docker compose` does without `-f`.
+2. **Enclosing mise monorepo.** When no compose file is found walking up, and mise is running at
+   or under a config with `monorepo_root = true` and `[monorepo].config_roots`, the plugin scans
+   the compose projects in those `config_roots`. Exactly one project defining the group is used;
+   more than one fails naming all of them; none fails with the usual error.
 
-Only containers of that compose project count (their `com.docker.compose.project` label is the
-project's name), so a group of the same name in another stack does not make this one look
-installed. A group the project here does not define, or any group when there is no compose file
-here, is counted by its labels alone, in every project, and `status` says so in the version column
-(`1 container by label; no compose file here`). That is what lets `prune` work from anywhere,
-including after the group's services have left the compose file.
+Only containers of the resolved compose project count (their `com.docker.compose.project` label
+is the project's name), so a group of the same name in another stack does not make this one look
+installed. A group no resolved project defines is counted by its labels alone, in every project,
+and `status` says so in the version column (`1 container by label; no compose file here`). That
+is what lets `prune` work from anywhere, including after the group's services have left the
+compose file.
 
-If the project directory has a `fnox.toml`, every compose command runs as
+If the project directory or an ancestor has a `fnox.toml`, every compose command runs as
 `fnox exec -- docker compose ...` there: compose interpolates the whole file, secrets included,
 even to read it.
 
@@ -121,8 +122,8 @@ group, which stays installed, so the next prune offers it again.
 - **caddy-docker-proxy** routes only to containers it scans, and by default it skips stopped
   ones. Set `CADDY_DOCKER_SCAN_STOPPED_CONTAINERS=true` on it to route to the stopped containers
   this plugin guarantees.
-- Run `apply` and `upgrade` from the stack's directory. From anywhere else they find another
-  project or none.
+- Outside a mise monorepo with `[monorepo].config_roots`, run `apply` and `upgrade` from the
+  stack's directory. From anywhere else they find another project or none.
 
 ## Platforms and tested versions
 

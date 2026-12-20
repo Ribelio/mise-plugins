@@ -31,10 +31,12 @@ containers() { jq -r '.containers[] | "\(.name) \(.state) \(.labels["sablier.gro
 fake_jq() { jq "$@" "$DOCKER_FAKE_STATE" >"$DOCKER_FAKE_STATE.new" && mv "$DOCKER_FAKE_STATE.new" "$DOCKER_FAKE_STATE"; }
 # add_container NAME PROJECT GROUP STATE: a container of another project (GROUP - for none).
 add_container() {
+  # shellcheck disable=SC2016
   fake_jq --arg n "$1" --arg p "$2" --arg g "$3" --arg s "$4" \
     '.containers += [{name: $n, project: $p, service: $n, hash: "h", state: $s,
       labels: (if $g == "-" then {} else {"sablier.enable": "true", "sablier.group": $g} end)}]'
 }
+# shellcheck disable=SC2016
 set_state() { fake_jq --arg n "$1" --arg s "$2" '.containers |= map(if .name == $n then .state = $s else . end)'; }
 # create SERVICE...: containers of the study stack made by hand, before mise; leaves no call logged.
 create() {
@@ -411,7 +413,8 @@ case_prune_from_outside_any_project() {
   config college
   m bootstrap packages apply
   eq "$rc" 0
-  mkdir -p "$c/elsewhere" && cd "$c/elsewhere" || die "no elsewhere dir"
+  mkdir -p "$c/elsewhere" || die "no elsewhere dir"
+  cd "$c/elsewhere" || die "no elsewhere dir"
   rm "$PROJECT/mise.toml"
   : >"$DOCKER_FAKE_LOG"
   m bootstrap packages prune --manager sablier
@@ -450,6 +453,146 @@ case_docker_missing_reports_unavailable() {
   has "$out" "required binary 'docker' not found"
   PATH="$c/minbin" mise bootstrap packages apply >/dev/null 2>&1
   eq "$(calls)" "" "no docker call without docker"
+  finish
+}
+
+# Helper: write a compose.yml with one project and given group/service pairs.
+write_stack() {
+  local dir=$1 proj=$2 body=$3
+  mkdir -p "$dir"
+  cat >"$dir/compose.yml" <<JSON
+{
+  "name": "$proj",
+  "services": $body
+}
+JSON
+}
+
+# Helper: write a monorepo root mise.toml with config_roots = ["stacks/*/"] and given groups.
+monorepo_config() {
+  {
+    echo "monorepo_root = true"
+    echo "[monorepo]"
+    echo 'config_roots = ["stacks/*/"]'
+    echo "[bootstrap.packages]"
+    for g in "$@"; do echo "\"sablier:$g\" = \"latest\""; done
+  } >"$PROJECT/mise.toml"
+}
+
+case_monorepo_single_match_from_root() {
+  write_stack "$PROJECT/stacks/study" study '{
+    "anki": {"labels": {"sablier.enable": "true", "sablier.group": "college"}},
+    "quiz": {"labels": {"sablier.enable": "true", "sablier.group": "college"}}
+  }'
+  write_stack "$PROJECT/stacks/video" video '{
+    "jellyfin": {"labels": {"sablier.enable": "true", "sablier.group": "media"}}
+  }'
+  write_stack "$PROJECT/stacks/edge" edge '{
+    "caddy": {"labels": {"traefik.enable": "true"}}
+  }'
+  mkdir -p "$PROJECT/stacks/no-compose" "$PROJECT/docs"
+  : >"$PROJECT/stacks/no-compose/mise.toml"
+  # Root fnox.toml covers stacks without their own fnox.toml (e.g. edge).
+  : >"$PROJECT/fnox.toml"
+  monorepo_config college media
+
+  m bootstrap packages status
+  eq "$rc" 0
+  has "$out" "college"
+  has "$out" "media"
+  has "$out" "missing"
+
+  m bootstrap packages apply --dry-run
+  eq "$rc" 0
+  has "$out" "would create anki quiz (stopped) in $PROJECT/stacks/study"
+  has "$out" "would create jellyfin (stopped) in $PROJECT/stacks/video"
+  eq "$(mutating_calls)" ""
+
+  m bootstrap packages apply
+  eq "$rc" 0
+  eq "$(containers)" $'study-anki-1 created college\nstudy-quiz-1 created college\nvideo-jellyfin-1 created media'
+
+  m bootstrap packages status
+  eq "$rc" 0
+  has "$out" "2/2 containers"
+  has "$out" "1/1 containers"
+  lacks "$out" "missing"
+
+  # From a non-compose subdirectory under the monorepo root, status still resolves via the root.
+  (
+    cd "$PROJECT/docs" || die "no docs dir"
+    m bootstrap packages status
+    eq "$rc" 0
+    has "$out" "2/2 containers"
+    has "$out" "1/1 containers"
+    lacks "$out" "missing"
+  ) || exit 1
+
+  # Stale detection and upgrade also work from the monorepo root.
+  jq '.services.anki.environment = {"EDITED": "1"}' "$PROJECT/stacks/study/compose.yml" >"$PROJECT/stacks/study/compose.new" &&
+    mv "$PROJECT/stacks/study/compose.new" "$PROJECT/stacks/study/compose.yml"
+  : >"$DOCKER_FAKE_LOG"
+  m bootstrap packages upgrade
+  eq "$rc" 0
+  eq "$(mutating_calls)" "$PROJECT/stacks/study| fnox docker compose up --no-start --no-deps anki"
+  finish
+}
+
+case_monorepo_ambiguous_group_fails() {
+  write_stack "$PROJECT/stacks/alpha" alpha '{
+    "app": {"labels": {"sablier.enable": "true", "sablier.group": "college"}}
+  }'
+  write_stack "$PROJECT/stacks/beta" beta '{
+    "app": {"labels": {"sablier.enable": "true", "sablier.group": "college"}}
+  }'
+  monorepo_config college
+
+  m bootstrap packages status
+  [ "$rc" != 0 ] || die "status on ambiguous group in monorepo should fail"
+  has "$out" "$PROJECT/stacks/alpha"
+  has "$out" "$PROJECT/stacks/beta"
+  eq "$(mutating_calls)" ""
+
+  m bootstrap packages apply
+  [ "$rc" != 0 ] || die "apply on ambiguous group in monorepo should fail"
+  has "$out" "$PROJECT/stacks/alpha"
+  has "$out" "$PROJECT/stacks/beta"
+  eq "$(mutating_calls)" ""
+  eq "$(containers)" ""
+  finish
+}
+
+case_monorepo_nearest_ancestor_wins() {
+  write_stack "$PROJECT/stacks/alpha" alpha '{
+    "app": {"labels": {"sablier.enable": "true", "sablier.group": "college"}}
+  }'
+  write_stack "$PROJECT/stacks/beta" beta '{
+    "app": {"labels": {"sablier.enable": "true", "sablier.group": "college"}}
+  }'
+  mkdir -p "$PROJECT/stacks/alpha/configs"
+  monorepo_config college
+
+  # Inside stacks/alpha/configs, nearest-ancestor finds stacks/alpha first even though stacks/beta
+  # also defines group college in the same monorepo.
+  cd "$PROJECT/stacks/alpha/configs" || die "no alpha configs dir"
+  m bootstrap packages apply
+  eq "$rc" 0
+  eq "$(mutating_calls)" "$PROJECT/stacks/alpha| docker compose up --no-start --no-deps app"
+  eq "$(containers)" "alpha-app-1 created college"
+  finish
+}
+
+case_monorepo_unknown_group_fails() {
+  write_stack "$PROJECT/stacks/study" study '{
+    "anki": {"labels": {"sablier.enable": "true", "sablier.group": "college"}}
+  }'
+  monorepo_config ghost
+
+  m bootstrap packages apply
+  [ "$rc" != 0 ] || die "apply of unknown group from monorepo root should fail"
+  has "$out" "no compose file in $PROJECT or above it"
+  has "$out" "sablier.group=ghost"
+  eq "$(mutating_calls)" ""
   finish
 }
 

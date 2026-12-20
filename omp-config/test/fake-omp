@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Fake `omp` for the plugin tests. Mimics `omp config list --json [--scope global]`,
+# `get KEY [--json]` and `set [--] KEY VALUE` the way omp 19.5.0 behaves (checked against the
+# real CLI in a throwaway agent dir). State lives in $FAKE_OMP_DIR:
+#   defs.json    { key: { type, default, credential? } }  every setting the fake knows
+#   global.json  { key: value }                           what config.yml sets
+#   calls.log    one line per call: "<cwd>\t<args...>"
+set -u
+dir="${FAKE_OMP_DIR:?FAKE_OMP_DIR is not set}"
+printf '%s\t%s\n' "$PWD" "$*" >> "$dir/calls.log"
+
+die() {
+    printf '%s\n' "$*" >&2
+    exit 1
+}
+
+[ "${1:-}" = config ] || die "fake omp: only 'config' is implemented: $*"
+action="${2:-}"
+shift 2 || true
+
+# jq: parse a raw `set` argument for a setting type, as omp's Setting.parse does.
+parse_jq='
+def parse($kind; $raw):
+  ($raw | gsub("^\\s+|\\s+$"; "")) as $n
+  | if $kind == "boolean" then
+      ({"true":true,"1":true,"yes":true,"on":true,"false":false,"0":false,"no":false,"off":false}) as $map
+      | ($n | ascii_downcase) as $l
+      | if $map | has($l) then $map[$l] else error("Invalid boolean value: " + $raw) end
+    elif $kind == "number" then
+      (try ($n | tonumber) catch error("Invalid number: " + $raw))
+    elif $kind == "array" or $kind == "record" then
+      (try ($n | fromjson) catch error("Invalid " + $kind + " JSON: " + $raw)) as $v
+      | if ($kind == "array" and ($v | type) == "array") or ($kind == "record" and ($v | type) == "object")
+        then $v else error("Invalid " + $kind + " JSON: " + $raw) end
+    else
+      (if ($n | startswith("\"")) then (try ($n | fromjson) catch $n) else $n end)
+      | if type == "string" then . else $n end
+    end;
+'
+
+case "$action" in
+list)
+    json=0
+    scope=
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --json) json=1 ;;
+        --scope) scope="$2"; shift ;;
+        *) die "fake omp: unexpected list argument: $1" ;;
+        esac
+        shift
+    done
+    [ "$json" = 1 ] || die "fake omp: only --json is implemented"
+    jq -n --arg scope "$scope" --slurpfile defs "$dir/defs.json" --slurpfile global "$dir/global.json" '
+      $defs[0] as $d | $global[0] as $g
+      | [ $d | to_entries[] | . as $e | $e.key as $k
+          | select($scope != "global" or ($g | has($k)))
+          | (if $g | has($k) then $g[$k] else $e.value.default end) as $v
+          | {key: $k, value: ({type: $e.value.type, description: ""}
+              + (if $e.value.credential and ($v != null) then {redacted: true}
+                 elif $v != null then {value: $v} else {} end))} ]
+      | from_entries' || exit 1
+    ;;
+get)
+    [ "${1:-}" = -- ] && shift
+    key="${1:-}"
+    jq -e --arg k "$key" 'has($k)' "$dir/defs.json" > /dev/null || die "Unknown setting: $key"
+    jq -r --arg k "$key" --slurpfile g "$dir/global.json" \
+        '($g[0] | if has($k) then .[$k] else null end) // .[$k].default | if type == "string" then . else tojson end' \
+        "$dir/defs.json"
+    ;;
+set)
+    [ "${1:-}" = -- ] && shift
+    [ $# -eq 2 ] || die "fake omp: set takes KEY VALUE, got $# arguments"
+    key="$1"
+    raw="$2"
+    jq -e --arg k "$key" 'has($k)' "$dir/defs.json" > /dev/null || die "Unknown setting: $key
+
+Run 'omp config list' to see available keys"
+    type="$(jq -r --arg k "$key" '.[$k].type' "$dir/defs.json")"
+    value="$(jq -n -c --arg type "$type" --arg raw "$raw" "$parse_jq"' parse($type; $raw)')" ||
+        die "Error: invalid value for $key"
+    jq --arg k "$key" --argjson v "$value" '.[$k] = $v' "$dir/global.json" > "$dir/global.json.new"
+    mv "$dir/global.json.new" "$dir/global.json"
+    echo "Set $key = $value"
+    ;;
+*)
+    die "fake omp: unsupported config action: $action"
+    ;;
+esac

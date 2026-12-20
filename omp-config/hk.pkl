@@ -1,0 +1,19 @@
+amends "file:///home/paco/.local/share/dotfiles/hk/base.pkl"
+import "hk:/Builtins.pkl"
+
+steps {
+  ["lua-check"] {
+    glob = "**/*.lua"
+    check = "lua-language-server --check . --checklevel=Warning"
+  }
+  ["selene"] = Builtins.selene
+  ["stylua"] = Builtins.stylua
+}
+
+hooks {
+  ["pre-commit"] {
+    fix = true
+    stash = "git"
+    steps = module.steps
+  }
+}

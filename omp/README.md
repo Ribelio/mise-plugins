@@ -1,4 +1,4 @@
-# mise-omp
+# omp
 
 A [mise](https://mise.jdx.dev) package manager plugin for [omp](https://github.com/can1357/oh-my-pi)
 marketplace plugins. It lets you declare them under `[bootstrap.packages]`:
@@ -13,26 +13,26 @@ installs the plugin. `status` shows what is missing, `upgrade` upgrades plugins 
 newer version, and `prune --manager omp` removes plugins that mise installed and no config
 declares any more.
 
-omp settings (`omp config`) are a different plugin type: see `mise-omp-config`.
+omp settings (`omp config`) are a different plugin type: see the `omp-config` plugin in this repo.
 
 ## Install
 
-Pin a tag. A full commit SHA after the `#` also works and cannot move; mise rejects
-abbreviated SHAs.
+Pin a tag with `?ref=omp-vX.Y.Z`. A full commit SHA as the `?ref` value also works and cannot
+move; mise rejects abbreviated SHAs.
 
 ```toml
 # mise.toml
 [bootstrap.plugins]
-omp = "https://github.com/Ribelio/mise-omp#v0.1.0"
+omp = "git::https://github.com/Ribelio/mise-plugins.git//omp?ref=omp-v0.1.0"
 ```
 
 ```sh
 mise bootstrap plugins apply
 # or, without a config entry:
-mise plugins install package:omp 'https://github.com/Ribelio/mise-omp#v0.1.0'
+mise plugins install package:omp 'git::https://github.com/Ribelio/mise-plugins.git//omp?ref=omp-v0.1.0'
 ```
 
-Without `#`, you get the default branch.
+Without `?ref`, you get the default branch.
 
 `omp` must be on `PATH`, or in your global `[tools]`. mise does not install it for you.
 Tools declared only in a project's `mise.toml` are not visible to plugins.
@@ -47,12 +47,12 @@ Tools declared only in a project's `mise.toml` are not visible to plugins.
 - `<source>` is a GitHub `owner/repo` or a git URL, such as `Dangerboi/kata-plugin`. It is the
   source you would give to `omp plugin marketplace add`.
 - If `<source>` has no `/` and no `:`, it is taken as the name of a marketplace that is already
-  registered, such as `"omp:kata@kata-plugin"`. mise-omp never adds a marketplace for a bare name.
+  registered, such as `"omp:kata@kata-plugin"`. This plugin never adds a marketplace for a bare name.
 
-The catalog name omp gives a marketplace is often not the repo name. mise-omp reads
+The catalog name omp gives a marketplace is often not the repo name. This plugin reads
 `omp plugin marketplace list` to map the source to the catalog name. A source matches the
 one omp lists, compared without case and ignoring a trailing `/` or `.git`. Write the source the same
-way each time: if you registered a marketplace by hand with another URL form, mise-omp does not
+way each time: if you registered a marketplace by hand with another URL form, this plugin does not
 recognise it and tries to add it again.
 
 ## What it does
@@ -97,14 +97,16 @@ Only `omp`, as listed above.
 
 ## Development
 
+Run from the repository root:
+
 ```sh
-mise install        # stylua, selene
-mise run test       # isolated mise against a fake omp; needs jq
-mise run check      # lua-language-server, selene, stylua, then the tests; needs hk 2.2+ on PATH
+mise run //omp:test   # isolated mise against a fake omp; needs jq
+mise run check        # hk check --all, then every plugin's suite
+mise run fix          # format the Lua
 ```
 
 The tests never touch your real omp. See `AGENTS.md`.
 
 ## License
 
-MIT
+MIT. See the repository root `LICENSE`.

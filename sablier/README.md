@@ -1,4 +1,4 @@
-# mise-sablier
+# sablier
 
 A [mise](https://mise.jdx.dev) package manager plugin for [Sablier](https://sablierapp.dev) groups:
 docker containers that must exist, stopped, so Sablier can start them on demand. It lets a stack
@@ -16,22 +16,22 @@ removes the stopped containers of groups that mise created and no config declare
 
 ## Install
 
-Pin a tag. A full commit SHA after the `#` also works and cannot move; mise rejects
-abbreviated SHAs.
+Pin a tag with `?ref=sablier-vX.Y.Z`. A full commit SHA as the `?ref` value also works and cannot
+move; mise rejects abbreviated SHAs.
 
 ```toml
 # mise.toml
 [bootstrap.plugins]
-sablier = "https://github.com/Ribelio/mise-sablier#v0.2.0"
+sablier = "git::https://github.com/Ribelio/mise-plugins.git//sablier?ref=sablier-v0.2.0"
 ```
 
 ```sh
 mise bootstrap plugins apply
 # or, without a config entry:
-mise plugins install package:sablier 'https://github.com/Ribelio/mise-sablier#v0.2.0'
+mise plugins install package:sablier 'git::https://github.com/Ribelio/mise-plugins.git//sablier?ref=sablier-v0.2.0'
 ```
 
-Without `#`, you get the default branch.
+Without `?ref`, you get the default branch.
 
 `docker` (with the compose plugin) and `fnox` must be on `PATH`, or in your global `[tools]`.
 mise does not install them for you. Tools declared only in a project's `mise.toml` are not visible
@@ -58,7 +58,7 @@ services:
 
 A package entry has no option for a path, and mise tells a package plugin nothing about the
 config file that declared it. A stack's `mise.toml` is active only when mise runs in that
-directory or below it, so mise-sablier uses the compose project there: the nearest directory, from
+directory or below it, so this plugin uses the compose project there: the nearest directory, from
 mise's working directory up, that holds `compose.yaml`, `compose.yml`, `docker-compose.yaml` or
 `docker-compose.yml`, which is where `docker compose` itself looks.
 
@@ -136,15 +136,17 @@ suite on Ubuntu for every push, and against the published tag for every release.
 
 ## Development
 
+Run from the repository root:
+
 ```sh
-mise install        # stylua, selene
-mise run test       # isolated mise against a fake docker and fnox; needs jq
-mise run check      # lua-language-server, selene, stylua, then the tests; needs hk 2.2+ on PATH
-SABLIER_PLUGIN_URL='https://github.com/Ribelio/mise-sablier#v0.2.0' test/run.sh   # a release, not the tree
+mise run //sablier:test   # isolated mise against a fake docker and fnox; needs jq
+mise run check            # hk check --all, then every plugin's suite
+mise run fix              # format the Lua
+SABLIER_PLUGIN_URL='git::https://github.com/Ribelio/mise-plugins.git//sablier?ref=sablier-v0.2.0' test/run.sh   # a release, not the tree
 ```
 
 The tests never touch your real docker. See `AGENTS.md`.
 
 ## License
 
-MIT
+MIT. See the repository root `LICENSE`.

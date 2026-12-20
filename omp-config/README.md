@@ -1,29 +1,31 @@
-# mise-omp-config
+# omp-config
 
 A [mise](https://mise.jdx.dev) settings plugin for [omp](https://github.com/can1357/oh-my-pi)
 (oh-my-pi). It applies the settings you declare in `mise.toml` to omp's global `config.yml`.
 
 **Experimental.** mise settings plugins need `experimental = true`. The mise interface may change.
 
-For omp's plugins (marketplace plugins such as `kata@kata-plugin`), use the sibling package
-manager plugin `mise-omp`. One plugin directory can be only one kind, so the two are separate.
+For omp's plugins (marketplace plugins such as `kata@kata-plugin`), use the `omp` plugin in
+this repo. One plugin directory can be only one kind, so the two are separate plugins in the
+same repository.
 
 ## Install
 
-Pin a tag or a full commit SHA (mise rejects abbreviated SHAs). In `mise.toml`:
+Pin a tag with `?ref=omp-config-vX.Y.Z`, or a full commit SHA as the `?ref` value (mise rejects
+abbreviated SHAs). In `mise.toml`:
 
 ```toml
 [settings]
 experimental = true
 
 [bootstrap.plugins]
-omp-config = "https://github.com/Ribelio/mise-omp-config#v0.2.0"
+omp-config = "git::https://github.com/Ribelio/mise-plugins.git//omp-config?ref=omp-config-v0.2.0"
 ```
 
 Then `mise bootstrap plugins apply`. Or install it once by hand:
 
 ```sh
-mise plugins install omp-config 'https://github.com/Ribelio/mise-omp-config#v0.2.0'
+mise plugins install omp-config 'git::https://github.com/Ribelio/mise-plugins.git//omp-config?ref=omp-config-v0.2.0'
 ```
 
 The plugin must be installed under the name `omp-config`; that is the name you write in the section.
@@ -108,15 +110,18 @@ Not supported, and refused with an error that names the key:
 
 ## Development
 
+Run from the repository root:
+
 ```sh
-mise run test    # tests against a fake omp in an isolated mise
-mise run check   # selene, lua-language-server and stylua, then the tests
+mise run //omp-config:test   # tests against a fake omp in an isolated mise
+mise run check                # hk check --all, then every plugin's suite
+mise run fix                  # format the Lua
 ```
 
-`mise run check` needs hk 2.2 or newer on `PATH`. mise installs the other tools from `mise.toml`.
+`mise run check` needs hk on `PATH`; the other tools are pinned in the root `mise.toml`.
 
 The tests never touch your omp. See `AGENTS.md`.
 
 ## License
 
-MIT
+MIT. See the repository root `LICENSE`.

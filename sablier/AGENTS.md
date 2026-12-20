@@ -13,14 +13,16 @@ labelled `sablier.enable=true` and `sablier.group=<group>` exists, running or no
 - `hooks/` the four package hooks; `lib/sablier_project.lua` finds the compose project (from
   mise's working directory up), `lib/sablier_docker.lua` runs docker, `lib/sablier_group.lua`
   compares a group's services with its containers (pure).
-- `types/` LuaCATS types, copied verbatim from mise-omp.
-- `mise.toml` pins stylua and selene (hk comes from the global tools). `mise.lock` is committed.
+- `types/` LuaCATS types, copied verbatim from the `omp/` plugin in this repo.
+- `mise.toml` only defines this plugin's `test` task, extending the root template. Tool pins,
+  the lockfile and hk live at the repository root.
 
 ## Test
 
-- `mise run test`: isolated mise + `test/fake-docker` and `test/fake-fnox`, a few seconds.
-  `test/run.sh <case>...` runs named cases.
-- `mise run check`: `hk check --all` (LuaLS, selene, stylua), then the suite. `mise run fix` formats.
+- `mise run //sablier:test` (from the repository root): isolated mise + `test/fake-docker` and
+  `test/fake-fnox`, a few seconds. `test/run.sh <case>...` runs named cases.
+- `mise run check` (from the repository root): `hk check --all` (LuaLS, selene, stylua), then
+  every plugin's suite. `mise run fix` formats.
 
 ## Safety
 

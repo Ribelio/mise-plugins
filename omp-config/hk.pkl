@@ -1,32 +1,19 @@
-amends "package://github.com/jdx/hk/releases/download/v2.2.0/hk@2.2.0#/Config.pkl"
+amends "file:///home/paco/.local/share/dotfiles/hk/base.pkl"
+import "hk:/Builtins.pkl"
 
-local linters = new Mapping<String, Step> {
-    ["lua-check"] {
-        glob = "**/*.lua"
-        check = "lua-language-server --check . --checklevel=Warning"
-    }
-    ["selene"] {
-        glob = "**/*.lua"
-        check = "selene {{files}}"
-    }
-    ["stylua"] {
-        glob = "**/*.lua"
-        check = "stylua --check {{files}}"
-        fix = "stylua {{files}}"
-    }
+steps {
+  ["lua-check"] {
+    glob = "**/*.lua"
+    check = "lua-language-server --check . --checklevel=Warning"
+  }
+  ["selene"] = Builtins.selene
+  ["stylua"] = Builtins.stylua
 }
 
 hooks {
-    ["pre-commit"] {
-        fix = true
-        stash = "git"
-        steps = linters
-    }
-    ["fix"] {
-        fix = true
-        steps = linters
-    }
-    ["check"] {
-        steps = linters
-    }
+  ["pre-commit"] {
+    fix = true
+    stash = "git"
+    steps = module.steps
+  }
 }

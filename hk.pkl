@@ -1,4 +1,4 @@
-amends "file:///home/paco/.local/share/dotfiles/hk/base.pkl"
+amends "package://github.com/Ribelio/hk-base/releases/download/v1.0.0/hk-base@1.0.0#/base.pkl"
 import "hk:/Builtins.pkl"
 
 // Each plugin is its own Lua workspace (.luarc.json, selene.toml, stylua.toml at its root),

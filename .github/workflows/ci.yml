@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        plugin: [omp, omp-config, sablier]
+        plugin: [android, android-config, omp, omp-config, sablier]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,6 +31,8 @@ jobs:
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           cache: false
+      - if: startsWith(matrix.plugin, 'android')
+        run: sudo apt-get install -y gawk
       - run: mise run //${{ matrix.plugin }}:test
 
   # Only sablier's suite can install a published revision (SABLIER_PLUGIN_URL).

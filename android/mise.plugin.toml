@@ -1,0 +1,5 @@
+[package-manager]
+requires = ["adb", "bash", "curl", "gawk", "jq", "mise"]
+# The lock file holds the versions.
+supports_version_pins = false
+os = ["linux"]

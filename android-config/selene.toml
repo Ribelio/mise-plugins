@@ -1,0 +1,2 @@
+std = "mise-plugin"
+exclude = ["types/*.lua"]

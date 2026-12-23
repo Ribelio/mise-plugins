@@ -1,0 +1,3 @@
+[bootstrap-settings]
+requires = ["adb", "bash", "gawk", "jq", "mise"]
+os = ["linux"]

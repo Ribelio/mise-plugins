@@ -1,0 +1,3 @@
+[tasks.test]
+extends = "test"
+description = "Run the isolated-mise suite against a fake adb"

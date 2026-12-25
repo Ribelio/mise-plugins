@@ -72,7 +72,12 @@ list() {
   adb shell pm list packages --show-versioncode --user 0 </dev/null | tr -d '\r'
 }
 
-pin() { "$vendor/scripts/update-lock.sh" --lock "$ANDROID_APPS_LOCK" --abi "$1" "${@:2}"; }
+# update-lock.sh leaves a temporary file behind on success, so it gets its own TMPDIR.
+pin() (
+  tmp=$(mktemp -d) || exit 1
+  trap 'rm -rf "$tmp"' EXIT
+  TMPDIR=$tmp "$vendor/scripts/update-lock.sh" --lock "$ANDROID_APPS_LOCK" --abi "$1" "${@:2}"
+)
 
 # Print a release API's JSON, signed in to GitHub as mise is: 60 anonymous requests an hour run out.
 release() {

@@ -152,6 +152,11 @@ picks app-arm64.apk
 out=$(set_up armeabi-v7a "org.app@github:o/r#*-arm[0-9]2.apk")
 picks app-arm32.apk
 
+# a run of digits and dots picks the build that names no CPU.
+release app-v1.2.10-arm32.apk app-v1.2.10-arm64.apk app-v1.2.10.apk
+out=$(set_up arm64-v8a "org.app@github:o/r#app-v+([0-9.]).apk")
+picks app-v1.2.10.apk
+
 # a pattern that matches several files or none, and a source that cannot be read, are refused.
 for entry in 'org.app@github:o/r#*.apk' 'org.app@github:o/r#nothing' 'org.app@o/r' 'org.app#*.apk' 'org.app@github:o/r#'; do
   if out=$(set_up arm64-v8a "$entry"); then false; fi

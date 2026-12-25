@@ -36,6 +36,10 @@ mise bootstrap packages apply            # install what is missing, at its pin
 mise bootstrap packages upgrade          # move the pins to the newest releases and install those
 ```
 
+`upgrade` covers every manager in the config, the computer's own packages too. Add `-m android` for the
+phone's apps only, or name one entry in full:
+`mise bootstrap packages upgrade "android:de.thomaskuenneth.benice@gitea:codeberg.org/tkuenneth/benice"`.
+
 ## Where an app comes from
 
 | Entry | Source |
@@ -46,9 +50,11 @@ mise bootstrap packages upgrade          # move the pins to the newest releases 
 
 When a release holds several APKs, nix-android picks one: a universal build first, then the one for the
 phone's CPU, always with the declared package id. To choose yourself, end the entry with `#` and a
-pattern for the file's name, where `*` stands for anything. It must match exactly one file, so an
-entry with a CPU in its pattern is for phones of that CPU. A release that names a file `arm32` needs a
-pattern: nix-android would take that file for a universal build.
+pattern for the file's name. It is a bash pattern: `*` stands for anything, `[0-9]` for one digit and
+`+([0-9.])` for a run of digits and dots, so `app-v+([0-9.]).apk` takes `app-v1.2.apk` and not
+`app-v1.2-arm64.apk`. It must match exactly one file, so an entry with a CPU in its pattern is for
+phones of that CPU. A release that names a file `arm32` needs a pattern: nix-android would take that
+file for a universal build.
 
 Give each phone its own folder, with its own `mise.toml` and lock file.
 

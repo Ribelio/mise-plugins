@@ -36,6 +36,9 @@ reduce .[] as $c ({
     elif $family == "app_ops" then .android.appOps[$pkg][$item] = $to
     elif $family == "battery_exempt" then
       .android[if $to | flag($key) then "deviceidleExempt" else "deviceidleUnexempt" end] += [$rest]
+    elif $family == "apps" and $item == "enabled" then
+      if $to | flag($key) | not then .android.disabled += [$pkg]
+      else error("\($pkg) must stay on, but it is switched off or not installed. This plugin never switches an app on: `adb shell pm enable \($pkg)`") end
     elif $family == "suspended" then
       .android[if $to | flag($key) then "suspended" else "unsuspended" end] += [$rest]
     elif $family == "locales" then .android.locales[$rest] = ($to | split(","))

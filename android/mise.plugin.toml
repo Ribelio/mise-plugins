@@ -1,5 +1,6 @@
 [package-manager]
 requires = ["adb", "bash", "curl", "gawk", "jq", "mise"]
-# The lock file holds the versions.
-supports_version_pins = false
+# An app's value in mise.toml is its source, which mise passes as a version; the lock file holds the
+# versions.
+supports_version_pins = true
 os = ["linux"]

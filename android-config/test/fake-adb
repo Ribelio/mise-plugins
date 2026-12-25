@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# A phone kept in $FAKE_PHONE: one file per setting, `perm` holds true or false, `calls.log` every write.
+# A phone kept in $FAKE_PHONE: one file per setting, `perm` holds true or false, `apps` and `off` the
+# packages it has and those switched off, `calls.log` every write.
 set -u
 eval "set -- $*" # adb joins its arguments; the phone's shell splits them again
 [ "$1" != -s ] || shift 2
@@ -11,7 +12,10 @@ case "$*" in
   "settings get "*) if [ -f "$file" ]; then cat "$file"; else echo null; fi ;;
   "settings put "*) echo "$*" >>"$FAKE_PHONE/calls.log"; echo "$7" >"$file" ;;
   "pm list packages --show-versioncode"* | "pm list packages -3"*) echo "package:org.app versionCode:1" ;;
-  "pm list packages "*) echo "package:org.app" ;;
+  "pm list packages -d "*) sed 's/^/package:/' "$FAKE_PHONE/off" ;;
+  "pm list packages -e "*) grep -vxFf "$FAKE_PHONE/off" "$FAKE_PHONE/apps" | sed 's/^/package:/' ;;
+  "pm list packages "*) sed 's/^/package:/' "$FAKE_PHONE/apps" ;;
+  "pm disable-user "*) echo "$*" >>"$FAKE_PHONE/calls.log"; echo "$5" >>"$FAKE_PHONE/off" ;;
   "dumpsys package org.app")
     printf '%s\n' "Packages:" "  Package [org.app] (1):" "    versionCode=1" "    User 0: installed=true" \
       "      runtime permissions:" "        android.permission.CAMERA: granted=$(cat "$FAKE_PHONE/perm"), flags=[ ]"

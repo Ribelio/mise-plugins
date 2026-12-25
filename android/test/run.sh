@@ -47,9 +47,9 @@ ANDROID_SERIAL = "fake"
 ANDROID_APPS_LOCK = "$PWD/apps.lock.json"
 ANDROID_INSTALLER = "org.updater"
 [bootstrap.packages]
-"android:org.missing" = "latest"
-"android:org.older" = "latest"
-"android:org.newer" = "latest"
+"android:org.missing" = "fdroid"
+"android:org.older" = "fdroid"
+"android:org.newer" = "fdroid"
 TOML
 echo arm64-v8a >"$FAKE_PHONE/abi"
 printf '%s\n' "org.older 1" "org.newer 9" "org.updater 1" >"$FAKE_PHONE/packages"
@@ -112,13 +112,17 @@ release() {
   printf '%s\n' "$@" | jq -Rn '{assets: [inputs | {name: ., browser_download_url: "https://example.test/\(.)"}]}' \
     >"$FAKE_WEB/latest"
 }
-# set_up ABI ENTRY: a phone with no app and no lock, set up from this one line.
+# declare_app SOURCE: org.app is the only app in mise.toml, from there.
+declare_app() {
+  sed -i '/^"android:/d' mise.toml
+  echo "\"android:org.app\" = \"$1\"" >>mise.toml
+}
+# set_up ABI SOURCE: a phone with no app and no lock, set up from this one line.
 set_up() {
   echo "$1" >"$FAKE_PHONE/abi"
   echo "org.updater 1" >"$FAKE_PHONE/packages"
   rm -f apps.lock.json
-  sed -i '/^"android:/d' mise.toml
-  echo "\"android:$2\" = \"latest\"" >>mise.toml
+  declare_app "$2"
   reset
   mise bootstrap packages apply --update 2>&1
 }
@@ -134,33 +138,76 @@ picks() {
 # without a pattern each phone gets the file for its CPU.
 release app-arm64-v8a.apk app-armeabi-v7a.apk
 for source in github:o/r gitea:example.test/o/r; do
-  out=$(set_up arm64-v8a "org.app@$source")
+  out=$(set_up arm64-v8a "$source")
   picks app-arm64-v8a.apk
-  out=$(set_up armeabi-v7a "org.app@$source")
+  out=$(set_up armeabi-v7a "$source")
   picks app-armeabi-v7a.apk
 done
 
 # "arm32" is a name nix-android takes for universal: refused without a pattern, right with one.
 release app-arm32.apk app-arm64.apk app.apk
 for abi in arm64-v8a armeabi-v7a; do
-  if out=$(set_up "$abi" "org.app@github:o/r"); then false; fi
+  if out=$(set_up "$abi" github:o/r); then false; fi
   has "$out" "add #PATTERN"
   [ "$(installs)" = 0 ]
 done
-out=$(set_up arm64-v8a "org.app@github:o/r#*-arm64.apk")
+out=$(set_up arm64-v8a "github:o/r#*-arm64.apk")
 picks app-arm64.apk
-out=$(set_up armeabi-v7a "org.app@github:o/r#*-arm[0-9]2.apk")
+out=$(set_up armeabi-v7a "github:o/r#*-arm[0-9]2.apk")
 picks app-arm32.apk
 
 # a run of digits and dots picks the build that names no CPU.
 release app-v1.2.10-arm32.apk app-v1.2.10-arm64.apk app-v1.2.10.apk
-out=$(set_up arm64-v8a "org.app@github:o/r#app-v+([0-9.]).apk")
+out=$(set_up arm64-v8a "github:o/r#app-v+([0-9.]).apk")
 picks app-v1.2.10.apk
 
 # a pattern that matches several files or none, and a source that cannot be read, are refused.
-for entry in 'org.app@github:o/r#*.apk' 'org.app@github:o/r#nothing' 'org.app@o/r' 'org.app#*.apk' 'org.app@github:o/r#'; do
-  if out=$(set_up arm64-v8a "$entry"); then false; fi
-  [[ $out == *"must match exactly one"* || $out == *"cannot read the source"* ]]
+for source in 'github:o/r#*.apk' 'github:o/r#nothing'; do
+  if out=$(set_up arm64-v8a "$source"); then false; fi
+  has "$out" "must match exactly one"
   [ "$(installs)" = 0 ]
+done
+for source in o/r github:o gitea:o/r 'fdroid#*.apk' 'github:o/r#' 1.2 latest; do
+  if out=$(set_up arm64-v8a "$source"); then false; fi
+  has "$out" "cannot read the source of org.app, \"$source\""
+  [ "$(installs)" = 0 ]
+done
+
+# an app named on the command line comes from its declared source, whichever loaded file declares it.
+release app-arm32.apk app-arm64.apk app.apk
+newer() { for f in app-arm64.apk app-arm32.apk app.apk; do echo "org.app $1" >"$FAKE_WEB/$f"; done; }
+out=$(set_up arm64-v8a "github:o/r#*-arm64.apk")
+grep -qx "org.app 7 org.updater" "$FAKE_PHONE/packages"
+rm apps.lock.json
+newer 8
+out=$(mise bootstrap packages upgrade android:org.app 2>&1)
+grep -qx "org.app 8 org.updater" "$FAKE_PHONE/packages"
+[ "$(jq -r '.packages["org.app"].url' apps.lock.json)" = https://example.test/app-arm64.apk ]
+printf '[bootstrap.packages]\n"android:org.app" = { version = "github:o/r#app.apk" }\n' >mise.phone.toml
+rm apps.lock.json
+newer 9
+out=$(mise -E phone bootstrap packages upgrade android:org.app 2>&1)
+[ "$(jq -r '.packages["org.app"].url' apps.lock.json)" = https://example.test/app.apk ]
+printf '[bootstrap.packages]\n"android:org.other" = "fdroid"\n' >mise.phone.toml
+rm apps.lock.json
+newer 10
+out=$(mise -E phone bootstrap packages upgrade android:org.app 2>&1)
+[ "$(jq -r '.packages["org.app"].url' apps.lock.json)" = https://example.test/app-arm64.apk ]
+grep -qx "org.app 10 org.updater" "$FAKE_PHONE/packages"
+
+# an app that no file declares is refused, even with a pin to go by, and so is a source on the
+# command line. Nothing changes.
+rm mise.phone.toml
+sed -i '/^"android:/d' mise.toml
+newer 11
+cp apps.lock.json before.json
+sed -i 's/"versionCode": 10/"versionCode": 11/' apps.lock.json before.json
+reset
+for args in 'upgrade android:org.app' 'upgrade android:org.app@fdroid' 'apply android:org.gone' 'apply --update android:org.gone'; do
+  # shellcheck disable=SC2086  # the arguments of one command
+  if out=$(mise bootstrap packages $args 2>&1); then false; fi
+  [[ $out == *"is not declared in"* || $out == *"by its package id alone"* ]]
+  [ "$(installs)" = 0 ]
+  cmp apps.lock.json before.json
 done
 echo "android: all passed"

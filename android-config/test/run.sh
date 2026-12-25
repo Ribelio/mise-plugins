@@ -28,6 +28,8 @@ config() {
 }
 apply() { mise bootstrap settings apply android-config 2>&1; }
 
+printf '%s\n' org.app org.wanted org.wanted.overlay org.unwanted org.already.off >"$FAKE_PHONE/apps"
+echo org.already.off >"$FAKE_PHONE/off"
 echo false >"$FAKE_PHONE/perm"
 echo 1 >"$FAKE_PHONE/setting.secure.already"
 config <<'TOML'
@@ -55,6 +57,43 @@ config <<'TOML'
 TOML
 out=$(apply)
 grep -q '^pm revoke ' "$FAKE_PHONE/calls.log"
+
+# enabled = false switches off what is on, and counts an app the phone lacks as off. An app whose name
+# continues another's keeps both entries.
+config <<'TOML'
+[bootstrap.settings.android-config.apps]
+"org.unwanted/enabled" = false
+"org.already.off/enabled" = false
+"org.absent/enabled" = false
+"org.wanted/enabled" = true
+"org.wanted.overlay/enabled" = true
+TOML
+out=$(apply)
+[ "$(cat "$FAKE_PHONE/calls.log")" = "pm disable-user --user 0 org.unwanted" ]
+out=$(mise bootstrap settings status --missing android-config 2>&1)
+[ "$(grep -c '^android-config  apps\.' <<<"$out")" = 5 ]
+out=$(apply)
+[ "$(writes)" = 1 ]
+
+# an app that must stay on and is not stops the run before anything is written.
+for lost in org.already.off org.absent; do
+  config <<TOML
+[bootstrap.settings.android-config.apps]
+"org.app/enabled" = false
+"$lost/enabled" = true
+TOML
+  if out=$(mise bootstrap settings status --missing android-config 2>&1); then false; fi
+  if out=$(apply); then false; fi
+  has "$out" "$lost must stay on"
+  [ "$(writes)" = 0 ]
+done
+
+# a phone that lists no app at all is a failed read.
+mv "$FAKE_PHONE/apps" "$FAKE_PHONE/apps.away"
+: >"$FAKE_PHONE/apps"
+if out=$(mise bootstrap settings status android-config 2>&1); then false; fi
+has "$out" "cannot read which apps are enabled"
+mv "$FAKE_PHONE/apps.away" "$FAKE_PHONE/apps"
 
 # mistakes are refused before anything is written.
 config <<'TOML'

@@ -33,6 +33,10 @@ secure.lock_screen_show_silent_notifications = 1
 
 [bootstrap.settings.android-config.permissions]
 "com.example.app/android.permission.CAMERA" = false
+
+[bootstrap.settings.android-config.apps]
+"com.android.chrome/enabled" = false       # switched off
+"com.google.android.euicc/enabled" = true  # must stay on
 ```
 
 ```sh
@@ -54,9 +58,16 @@ mise bootstrap settings apply android-config
 | `permissions."<package>/<permission>"` | `true` grants, `false` revokes |
 | `app_ops."<package>/<OP>"` | `"allow"`, `"ignore"`, `"deny"`, `"default"` or `"foreground"` |
 | `battery_exempt."<package>"` | Whether battery optimization leaves the app alone |
+| `apps."<package>/enabled"` | `false` switches the app off for the main user, as Settings' Disable does; an app that is not installed counts as off. `true` says it must stay on |
 | `suspended."<package>"` | Whether adb has suspended the app |
 | `locales."<package>"` | The app's languages, such as `"nl-NL,es-ES"`; `""` follows the system |
 | `app_links."<package>/<domain>"` | Whether the app opens that domain's links |
+
+nix-android can switch an app off, not on. When an app that must stay on turns out to be off or gone,
+`status` reports it and `apply` stops before it writes anything.
+
+In the keys that end in a package (`battery_exempt`, `suspended`, `locales`), do not declare both
+`com.example` and `com.example.more`: mise 2026.12.17 drops one of the two without a warning.
 
 Android accepts any settings name, also one it never reads, and some it writes back itself. mise reads
 every key again after writing and fails if one did not stick.

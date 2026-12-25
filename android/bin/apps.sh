@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # What the package hooks run; `lock` also works by hand, with no phone attached.
 #
-#   apps.sh list                                  the phone's packages and versionCodes
+#   apps.sh list [ENTRY…]                         the phone's packages and versionCodes
 #   apps.sh ensure [--dry-run] [--update] ENTRY…  bring each app up to its locked version
 #   apps.sh lock ABI ENTRY…                       pin each app at the newest release of its source
 #
-# An ENTRY is the name after "android:" in mise.toml:
-#   PKG                                 from F-Droid
-#   PKG@github:OWNER/REPO[#PATTERN]     from GitHub releases
-#   PKG@gitea:HOST/OWNER/REPO[#PATTERN] from Gitea or Forgejo releases, such as codeberg.org
+# An ENTRY is PKG=SOURCE, as in mise.toml's "android:PKG" = "SOURCE". SOURCE is one of
+#   fdroid                          F-Droid
+#   github:OWNER/REPO[#PATTERN]     GitHub releases
+#   gitea:HOST/OWNER/REPO[#PATTERN] Gitea or Forgejo releases, such as codeberg.org
 # PATTERN is a glob for the release file's name, for when nix-android's own pick is not the one.
+# A bare PKG takes the source mise.toml declares, and is refused when it declares none.
 #
 # Pinning and installing are nix-android's (unmodified, a mise tool); this adds the download
 # step Nix does there.
@@ -23,7 +24,53 @@ die() {
 
 vendor=$(mise where http:nix-android) || die "http:nix-android is not installed; add it to [tools] in mise.toml (see README) and run 'mise install http:nix-android'"
 
-list() { adb shell pm list packages --show-versioncode --user 0 </dev/null | tr -d '\r'; }
+# Print the source that the loaded mise files, highest precedence first, declare for PKG.
+# mise passes none for an app named on the command line.
+declared() {
+  local key="bootstrap.packages.\"android:$1\"" file files
+  mapfile -t files < <(mise config ls --json | jq -r '.[].path')
+  for file in "${files[@]}"; do
+    mise config get -f "$file" "$key.version" 2>/dev/null && return
+    mise config get -f "$file" "$key" 2>/dev/null && return
+  done
+  return 1
+}
+
+# Print every ENTRY as PKG=SOURCE, or refuse them all.
+resolve() {
+  local entry pkg from failed=''
+  for entry in "$@"; do
+    pkg=${entry%%=*} from=${entry#*=}
+    if [[ ! $pkg =~ ^[A-Za-z0-9_.]+$ ]]; then
+      echo "android: $entry: name an app by its package id alone; its source is its value in mise.toml" >&2
+      failed=1
+      continue
+    fi
+    if [ "$entry" = "$pkg" ] && ! from=$(declared "$pkg"); then
+      echo "android: $pkg is not declared in [bootstrap.packages]; add \"android:$pkg\" = \"SOURCE\" first" >&2
+      failed=1
+      continue
+    fi
+    case $from in
+      fdroid | github:+([!/#])/+([!/#])?('#'?*) | gitea:+([!/#])/+([!/#])/+([!/#])?('#'?*)) echo "$pkg=$from" ;;
+      *)
+        echo "android: cannot read the source of $pkg, \"$from\"; write \"fdroid\", \"github:OWNER/REPO\" or \"gitea:HOST/OWNER/REPO\", the last two with an optional #PATTERN" >&2
+        failed=1
+        ;;
+    esac
+  done
+  [ -z "$failed" ]
+}
+
+list() {
+  local entry known=()
+  # Only a source can be wrong here: whether a bare app is on the phone needs none.
+  for entry in "$@"; do
+    [[ $entry =~ ^[A-Za-z0-9_.]+$ ]] || known+=("$entry")
+  done
+  resolve "${known[@]}" >/dev/null || exit 1
+  adb shell pm list packages --show-versioncode --user 0 </dev/null | tr -d '\r'
+}
 
 pin() { "$vendor/scripts/update-lock.sh" --lock "$ANDROID_APPS_LOCK" --abi "$1" "${@:2}"; }
 
@@ -47,33 +94,29 @@ matching_asset() {
 }
 
 lock() {
-  local abi=$1 tool entry pkg from pattern repo api release asset source failed=0
+  local abi=$1 tool entries entry pkg from pattern repo api release asset source failed=0
   shift
+  entries=$(resolve "$@") || exit 1
+  mapfile -t entries <<<"$entries"
   # update-lock.sh hides a missing inspector behind "no release asset matched".
   for tool in aapt2 apksigner jarsigner keytool unzip; do
     command -v "$tool" >/dev/null || die "$tool is not on PATH; declare android-sdk and java in [tools] (see README)"
   done
-  for entry in "$@"; do
-    pkg=${entry%%[@#]*} from=${entry#"${entry%%[@#]*}"} pattern='' api=''
-    if [[ $from == @*'#'?* ]]; then
+  for entry in "${entries[@]}"; do
+    pkg=${entry%%=*} from=${entry#*=} pattern='' api=''
+    if [[ $from == *'#'* ]]; then
       pattern=${from#*#} from=${from%%#*}
     fi
+    repo=${from#*:}
     case $from in
-      '') source=("$pkg") ;;
-      @github:+([!/#])/+([!/#]))
-        repo=${from#@github:}
+      fdroid) source=("$pkg") ;;
+      github:*)
         api=https://api.github.com/repos/$repo/releases/latest
         source=(--github "$pkg=$repo")
         ;;
-      @gitea:+([!/#])/+([!/#])/+([!/#]))
-        repo=${from#@gitea:}
+      gitea:*)
         api=https://${repo%%/*}/api/v1/repos/${repo#*/}/releases/latest
         source=(--gitea "$pkg=$repo")
-        ;;
-      *)
-        echo "android: cannot read the source of $entry; write PKG@github:OWNER/REPO or PKG@gitea:HOST/OWNER/REPO, then an optional #PATTERN" >&2
-        failed=1
-        continue
         ;;
     esac
     if [ -n "$api" ]; then
@@ -137,7 +180,7 @@ fetch() {
 }
 
 ensure() {
-  local dry_run='' update='' pkg entry have apk apps='[]' installed manifest declared
+  local dry_run='' update='' entries pkg entry have apk apps='[]' installed manifest
   while [[ ${1:-} == --* ]]; do
     case $1 in
       --dry-run) dry_run=1 ;;
@@ -146,14 +189,15 @@ ensure() {
     esac
     shift
   done
+  entries=$(resolve "$@") || exit 1
+  mapfile -t entries <<<"$entries"
   if [ -n "$update" ] && [ -z "$dry_run" ]; then
-    lock "$(adb shell getprop ro.product.cpu.abi </dev/null | tr -d '\r')" "$@" \
+    lock "$(adb shell getprop ro.product.cpu.abi </dev/null | tr -d '\r')" "${entries[@]}" \
       || echo "android: continuing with the pins already in $ANDROID_APPS_LOCK" >&2
   fi
   [ -f "$ANDROID_APPS_LOCK" ] || die "no lock at $ANDROID_APPS_LOCK; apply with --update to write it"
   installed=$(list)
-  for declared in "$@"; do
-    pkg=${declared%%[@#]*}
+  for pkg in "${entries[@]%%=*}"; do
     entry=$(jq -ce --arg p "$pkg" '.packages[$p] // empty' "$ANDROID_APPS_LOCK") \
       || die "$pkg is not in $ANDROID_APPS_LOCK; apply with --update to pin it"
     have=$(sed -n "s/^package:${pkg//./\\.} versionCode:\([0-9]*\).*/\1/p" <<<"$installed")
@@ -191,11 +235,11 @@ ensure() {
 command=${1:-}
 [ $# -eq 0 ] || shift
 case $command in
-  list) list ;;
+  list) list "$@" ;;
   lock | ensure)
     : "${ANDROID_APPS_LOCK:?set it to the absolute path of the app lock file}"
     [ $# -gt 0 ] || die "$command needs an entry"
     "$command" "$@"
     ;;
-  *) die "usage: apps.sh list | ensure [--dry-run] [--update] ENTRY… | lock ABI ENTRY…" ;;
+  *) die "usage: apps.sh list [ENTRY…] | ensure [--dry-run] [--update] ENTRY… | lock ABI ENTRY…" ;;
 esac

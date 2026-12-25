@@ -1,6 +1,7 @@
-local cmd = require("cmd")
+local apps = require("android_apps")
 
----Which requested apps the phone's main user has, with their versionCodes. Read-only.
+---Which requested apps the phone's main user has. Read-only. mise compares an app's version with its
+---value in mise.toml, so a declared app reports that value, its source, and not its versionCode.
 ---@param self Plugin
 ---@param ctx PackageInstalledCtx
 ---@return PackageInstalledResult
@@ -10,13 +11,16 @@ function PLUGIN:PackageInstalled(ctx)
         return { packages = results }
     end
     local installed = {}
-    local out = cmd.exec('bash "$PLUGIN_DIR/bin/apps.sh" list', { env = { PLUGIN_DIR = RUNTIME.pluginDirPath } })
-    for name, code in out:gmatch("package:(%S+) versionCode:(%d+)") do
+    for name, code in apps.run({ "list" }, ctx.packages):gmatch("package:(%S+) versionCode:(%d+)") do
         installed[name] = code
     end
     for _, pkg in ipairs(ctx.packages) do
-        local version = installed[pkg.name:match("^[^@#]+")] -- the source follows the package id
-        table.insert(results, { name = pkg.name, state = version and "installed" or "missing", version = version })
+        local code = installed[pkg.name]
+        table.insert(results, {
+            name = pkg.name,
+            state = code and "installed" or "missing",
+            version = code and (pkg.version or code),
+        })
     end
     return { packages = results }
 end

@@ -30,6 +30,14 @@ put_text() { jq -cn --arg k "$1" --arg v "$2" '{($k): $v}'; }
 # put_member KEY LINE TEXT: true when TEXT has exactly LINE.
 put_member() { if grep -Fqx -- "$2" <<<"$3"; then put "$1" true; else put "$1" false; fi; }
 
+# Apps the main user has and can run. No list is a failed read, not a phone with every app off.
+enabled=''
+load_enabled() {
+  [ -z "$enabled" ] || return 0
+  enabled=$(sh_ pm list packages -e --user 0)
+  [ -n "$enabled" ] || die "cannot read which apps are enabled"
+}
+
 declare -A dumps=()
 load_dump() { [ -n "${dumps[$1]+x}" ] || dumps[$1]=$(sh_ dumpsys package "$1"); }
 
@@ -84,6 +92,10 @@ read_key() {
       ;;
     battery_exempt.?*)
       if [[ $(sh_ cmd deviceidle whitelist) == *",$rest,"* ]]; then put "$key" true; else put "$key" false; fi
+      ;;
+    apps.?*/enabled)
+      load_enabled
+      put_member "$key" "package:$pkg" "$enabled"
       ;;
     suspended.?*)
       load_dump "$rest"

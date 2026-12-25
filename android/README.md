@@ -24,10 +24,10 @@ ANDROID_APPS_LOCK = "{{config_root}}/apps.lock.json"
 android = "git::https://github.com/Ribelio/mise-plugins.git//android?ref=android-v0.1.0"
 
 [bootstrap.packages]
-"android:org.fdroid.fdroid" = "latest"                                # from F-Droid
-"android:com.example.ava@github:brownard/Ava" = "latest"              # from GitHub releases
-"android:de.thomaskuenneth.benice@gitea:codeberg.org/tkuenneth/benice" = "latest"
-"android:org.localsend.localsend_app@github:localsend/localsend#*-arm64v8.apk" = "latest"
+"android:com.example.ava" = "github:brownard/Ava"
+"android:de.thomaskuenneth.benice" = "gitea:codeberg.org/tkuenneth/benice"
+"android:org.fdroid.fdroid" = "fdroid"
+"android:org.localsend.localsend_app" = "github:localsend/localsend#*-arm64v8.apk"
 ```
 
 ```sh
@@ -37,24 +37,29 @@ mise bootstrap packages upgrade          # move the pins to the newest releases 
 ```
 
 `upgrade` covers every manager in the config, the computer's own packages too. Add `-m android` for the
-phone's apps only, or name one entry in full:
-`mise bootstrap packages upgrade "android:de.thomaskuenneth.benice@gitea:codeberg.org/tkuenneth/benice"`.
+phone's apps only, or name one app: `mise bootstrap packages upgrade android:org.fdroid.fdroid`. An app
+that `mise.toml` does not declare is refused.
 
 ## Where an app comes from
 
-| Entry | Source |
+An app's value is its source:
+
+| Value | Source |
 | --- | --- |
-| `android:PACKAGE` | F-Droid |
-| `android:PACKAGE@github:OWNER/REPO` | The newest GitHub release |
-| `android:PACKAGE@gitea:HOST/OWNER/REPO` | The newest release on a Gitea or Forgejo host, such as `codeberg.org` |
+| `fdroid` | F-Droid |
+| `github:OWNER/REPO` | The newest GitHub release |
+| `gitea:HOST/OWNER/REPO` | The newest release on a Gitea or Forgejo host, such as `codeberg.org` |
 
 When a release holds several APKs, nix-android picks one: a universal build first, then the one for the
-phone's CPU, always with the declared package id. To choose yourself, end the entry with `#` and a
+phone's CPU, always with the declared package id. To choose yourself, end the value with `#` and a
 pattern for the file's name. It is a bash pattern: `*` stands for anything, `[0-9]` for one digit and
 `+([0-9.])` for a run of digits and dots, so `app-v+([0-9.]).apk` takes `app-v1.2.apk` and not
-`app-v1.2-arm64.apk`. It must match exactly one file, so an entry with a CPU in its pattern is for
+`app-v1.2-arm64.apk`. It must match exactly one file, so an app with a CPU in its pattern is for
 phones of that CPU. A release that names a file `arm32` needs a pattern: nix-android would take that
 file for a universal build.
+
+mise shows the value where other managers show a version: `packages status` lists each app's source.
+Versions are in the lock file.
 
 Give each phone its own folder, with its own `mise.toml` and lock file.
 
@@ -74,8 +79,8 @@ The version, URL, SHA-256 and signing certificate. F-Droid apps are resolved thr
 Release apps never come from a prerelease. An APK signed with another key than the pinned one is
 refused. A pin is a minimum: a newer app on the phone stays.
 
-To pin without a phone attached: `bin/apps.sh lock arm64-v8a ENTRY…` from the project's folder, with
-each entry as in `mise.toml`, without `android:`.
+To pin without a phone attached: `bin/apps.sh lock arm64-v8a PACKAGE…` from the project's folder. Each
+package is pinned from the source `mise.toml` declares.
 Other sources (a direct URL, another F-Droid repository) are pinned with
 `$(mise where http:nix-android)/scripts/update-lock.sh`; its header lists the flags.
 

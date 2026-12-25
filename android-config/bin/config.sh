@@ -13,9 +13,6 @@ die() {
   exit 1
 }
 
-# mise gives a settings hook the process environment, not the project's [env].
-project_env=$(mise env -s bash)
-eval "$project_env"
 engine=$(mise where http:nix-android)/engine || die "http:nix-android is not installed; add it to [tools] in mise.toml (see README) and run 'mise install http:nix-android'"
 # shellcheck source=/dev/null
 source "$engine/read-state.sh"

@@ -24,7 +24,7 @@ CURL
 chmod +x "$root/bin/curl"
 export PATH=$root/bin:$PATH
 mise plugins link android "$plugin" >/dev/null
-mise link http:nix-android@321707a "$engine_dir"
+mise link http:nix-android@321707a4cb38496e7d513390ef325b43ff8df741 "$engine_dir"
 cd "$root/project"
 trap 'echo "FAIL at line $LINENO: ${out:-}" >&2' ERR
 
@@ -41,7 +41,7 @@ lock() { jq -s '{abi: "arm64-v8a", packages: add}' >apps.lock.json; }
 
 cat >mise.toml <<TOML
 [tools]
-"http:nix-android" = { version = "321707a", url = "https://github.com/devindudeman/nix-android/archive/321707a4cb38496e7d513390ef325b43ff8df741.tar.gz", strip_components = 1, checksum = "sha256:10e3a4d93469c65b984d3dd7ef2c2ca89fda08f0934924edfa6bacfecdbe6398" }
+"http:nix-android" = { version = "321707a4cb38496e7d513390ef325b43ff8df741", url = "https://github.com/devindudeman/nix-android/archive/{{ version }}.tar.gz", strip_components = 1, checksum = "sha256:10e3a4d93469c65b984d3dd7ef2c2ca89fda08f0934924edfa6bacfecdbe6398" }
 [env]
 ANDROID_SERIAL = "fake"
 ANDROID_APPS_LOCK = "$PWD/apps.lock.json"

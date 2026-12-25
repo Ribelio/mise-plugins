@@ -14,9 +14,6 @@ die() {
   exit 1
 }
 
-# mise gives a package hook the process environment, not the project's [env].
-project_env=$(mise env -s bash)
-eval "$project_env"
 vendor=$(mise where http:nix-android) || die "http:nix-android is not installed; add it to [tools] in mise.toml (see README) and run 'mise install http:nix-android'"
 
 list() { adb shell pm list packages --show-versioncode --user 0 </dev/null | tr -d '\r'; }
@@ -49,7 +46,7 @@ lock() {
   : "${ANDROID_OBTAINIUM_EXPORT:?set it to an Obtainium export, which says where each app comes from}"
   # update-lock.sh hides a missing inspector behind "no release asset matched".
   for tool in aapt2 apksigner jarsigner keytool unzip; do
-    command -v "$tool" >/dev/null || die "$tool is not on PATH (Android build-tools and a JDK have them)"
+    command -v "$tool" >/dev/null || die "$tool is not on PATH; declare android-sdk and java in [tools] (see README)"
   done
   for pkg in "$@"; do
     app=$(jq -c --arg p "$pkg" '.apps[] | select(.id == $p)' "$ANDROID_OBTAINIUM_EXPORT")

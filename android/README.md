@@ -12,7 +12,9 @@ downloaded by mise as a tool at commit `321707a` (unmodified, MIT licence). They
 ```toml
 # mise.toml
 [tools]
-"http:nix-android" = { version = "321707a", url = "https://github.com/devindudeman/nix-android/archive/321707a4cb38496e7d513390ef325b43ff8df741.tar.gz", strip_components = 1, checksum = "sha256:10e3a4d93469c65b984d3dd7ef2c2ca89fda08f0934924edfa6bacfecdbe6398" }
+"http:nix-android" = { version = "321707a4cb38496e7d513390ef325b43ff8df741", url = "https://github.com/devindudeman/nix-android/archive/{{ version }}.tar.gz", strip_components = 1, checksum = "sha256:10e3a4d93469c65b984d3dd7ef2c2ca89fda08f0934924edfa6bacfecdbe6398" }
+java = "temurin-21"                                                      # these two are for pinning only
+android-sdk = { version = "24.0", packages = ["build-tools;36.0.0"] }   # asks you to accept Google's licence
 
 [env]
 ANDROID_SERIAL = "emulator-5554"
@@ -40,8 +42,9 @@ mise bootstrap packages upgrade          # move the pins to the newest releases 
 | `ANDROID_OBTAINIUM_EXPORT` | An Obtainium export. It says where each app comes from; needed to pin, not to install |
 | `ANDROID_INSTALLER` | Optional. Package to record as the installer, such as `dev.imranr.obtainium`, so it can still update these apps in the background |
 
-`adb`, `bash`, `curl`, `gawk` and `jq` are needed always. Pinning also needs `aapt2` and `apksigner`
-(Android build-tools), a JDK and `unzip` on the project's `PATH`.
+mise 2026.12.17 or newer, `adb`, `bash`, `curl`, `gawk` and `jq` are needed always. Pinning also needs
+`unzip`, and `aapt2`, `apksigner` and a JDK from the project's `[tools]`: a hook finds those through
+mise's shims, not through `_.path`.
 
 ## What a pin holds
 

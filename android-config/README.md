@@ -4,14 +4,15 @@ A [mise](https://mise.jdx.dev) settings plugin that applies a phone's Android se
 root. Its sibling [`android`](../android/README.md) installs the apps.
 
 Reading and writing are [nix-android](https://github.com/devindudeman/nix-android)'s engine,
-downloaded by mise as a tool at commit `321707a` (unmodified, MIT licence). It needs no Nix.
+downloaded by mise as a tool at commit `321707a` (unmodified, MIT licence). It needs no Nix,
+but mise 2026.12.17 or newer.
 
 ## Use
 
 ```toml
 # mise.toml
 [tools]
-"http:nix-android" = { version = "321707a", url = "https://github.com/devindudeman/nix-android/archive/321707a4cb38496e7d513390ef325b43ff8df741.tar.gz", strip_components = 1, checksum = "sha256:10e3a4d93469c65b984d3dd7ef2c2ca89fda08f0934924edfa6bacfecdbe6398" }
+"http:nix-android" = { version = "321707a4cb38496e7d513390ef325b43ff8df741", url = "https://github.com/devindudeman/nix-android/archive/{{ version }}.tar.gz", strip_components = 1, checksum = "sha256:10e3a4d93469c65b984d3dd7ef2c2ca89fda08f0934924edfa6bacfecdbe6398" }
 
 [settings]
 experimental = true

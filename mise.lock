@@ -42,9 +42,9 @@ url = "https://github.com/Kampfkarren/selene/releases/download/0.33.0/selene-0.3
 url_api = "https://api.github.com/repos/Kampfkarren/selene/releases/assets/814219348"
 
 [[tools."http:nix-android"]]
-version = "321707a"
+version = "321707a4cb38496e7d513390ef325b43ff8df741"
 backend = "http:nix-android"
-specifiers = ["321707a"]
+specifiers = ["321707a4cb38496e7d513390ef325b43ff8df741"]
 
 [tools."http:nix-android".options]
 strip_components = "1"
@@ -58,7 +58,7 @@ checksum = "sha256:10e3a4d93469c65b984d3dd7ef2c2ca89fda08f0934924edfa6bacfecdbe6
 url = "https://github.com/devindudeman/nix-android/archive/321707a4cb38496e7d513390ef325b43ff8df741.tar.gz"
 
 [tools."http:nix-android"."platforms.linux-x64"]
-checksum = "blake3:502c5755bf776edfe4ddaf65ccd832b50e0195732225f15744ab297442dc7722"
+checksum = "sha256:10e3a4d93469c65b984d3dd7ef2c2ca89fda08f0934924edfa6bacfecdbe6398"
 url = "https://github.com/devindudeman/nix-android/archive/321707a4cb38496e7d513390ef325b43ff8df741.tar.gz"
 
 [tools."http:nix-android"."platforms.linux-x64-musl"]

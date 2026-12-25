@@ -7,7 +7,7 @@ lockfile = true
 # Every plugin lints and formats its Lua with these (hk.pkl runs them per plugin directory).
 # the engine both android plugins run; the suites use this version
 [tools]
-"http:nix-android" = { version = "321707a", url = "https://github.com/devindudeman/nix-android/archive/321707a4cb38496e7d513390ef325b43ff8df741.tar.gz", strip_components = 1, checksum = "sha256:10e3a4d93469c65b984d3dd7ef2c2ca89fda08f0934924edfa6bacfecdbe6398" }
+"http:nix-android" = { version = "321707a4cb38496e7d513390ef325b43ff8df741", url = "https://github.com/devindudeman/nix-android/archive/{{ version }}.tar.gz", strip_components = 1, checksum = "sha256:10e3a4d93469c65b984d3dd7ef2c2ca89fda08f0934924edfa6bacfecdbe6398" }
 lua-language-server = "3.19.2"
 stylua = "2.5.2"
 "aqua:Kampfkarren/selene" = "0.33.0"

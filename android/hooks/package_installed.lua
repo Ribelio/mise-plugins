@@ -15,7 +15,7 @@ function PLUGIN:PackageInstalled(ctx)
         installed[name] = code
     end
     for _, pkg in ipairs(ctx.packages) do
-        local version = installed[pkg.name]
+        local version = installed[pkg.name:match("^[^@#]+")] -- the source follows the package id
         table.insert(results, { name = pkg.name, state = version and "installed" or "missing", version = version })
     end
     return { packages = results }

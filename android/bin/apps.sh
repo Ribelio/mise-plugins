@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # What the package hooks run; `lock` also works by hand, with no phone attached.
 #
-#   apps.sh list                                the phone's packages and versionCodes
-#   apps.sh ensure [--dry-run] [--update] PKG…  bring each PKG up to its locked version
-#   apps.sh lock ABI PKG…                       pin each PKG at the newest release of its source
+#   apps.sh list                                  the phone's packages and versionCodes
+#   apps.sh ensure [--dry-run] [--update] ENTRY…  bring each app up to its locked version
+#   apps.sh lock ABI ENTRY…                       pin each app at the newest release of its source
+#
+# An ENTRY is the name after "android:" in mise.toml:
+#   PKG                                 from F-Droid
+#   PKG@github:OWNER/REPO[#PATTERN]     from GitHub releases
+#   PKG@gitea:HOST/OWNER/REPO[#PATTERN] from Gitea or Forgejo releases, such as codeberg.org
+# PATTERN is a glob for the release file's name, for when nix-android's own pick is not the one.
 #
 # Pinning and installing are nix-android's (unmodified, a mise tool); this adds the download
-# step Nix does there, and reads each app's source from an Obtainium export.
+# step Nix does there.
 set -euo pipefail
+shopt -s extglob
 
 die() {
   echo "android: $*" >&2
@@ -28,44 +35,43 @@ release() {
     -H @<([ -z "$token" ] || printf 'Authorization: Bearer %s\n' "$token") "$1"
 }
 
-# Print the URL of the RELEASE file that matches the one Obtainium chose for APP: the same name
-# apart from versions and commit hashes. The variant matters: Flutter apps give each CPU's build
-# its own versionCode, so a pin on another variant cannot be compared with the phone's.
-chosen_asset() {
-  local app=$1 release=$2
-  jq -er --argjson app "$app" '
-    def shape: gsub("[0-9]+([._][0-9]+)+"; "#") | gsub("vc[0-9]+"; "vc#") | gsub("-[0-9a-f]{7,}(?=[-.])"; "-#");
-    ($app.apkUrls | if type == "string" then fromjson else . end)[$app.preferredApkIndex // 0][0] as $chosen
-    | [.assets[] | select((.name | shape) == ($chosen | shape))]
-    | if length == 1 then .[0].browser_download_url else empty end' <<<"$release"
+# Print the URL of the only file in RELEASE whose name matches the glob PATTERN.
+matching_asset() {
+  local pattern=$1 release=$2 name url urls=()
+  while IFS=$'\t' read -r name url; do
+    # shellcheck disable=SC2053  # a glob on purpose
+    [[ $name != $pattern ]] || urls+=("$url")
+  done < <(jq -r '.assets[] | [.name, .browser_download_url] | @tsv' <<<"$release")
+  [ "${#urls[@]}" = 1 ] || return 1
+  echo "${urls[0]}"
 }
 
 lock() {
-  local abi=$1 tool pkg app url repo api release asset source failed=0
+  local abi=$1 tool entry pkg from pattern repo api release asset source failed=0
   shift
-  : "${ANDROID_OBTAINIUM_EXPORT:?set it to an Obtainium export, which says where each app comes from}"
   # update-lock.sh hides a missing inspector behind "no release asset matched".
   for tool in aapt2 apksigner jarsigner keytool unzip; do
     command -v "$tool" >/dev/null || die "$tool is not on PATH; declare android-sdk and java in [tools] (see README)"
   done
-  for pkg in "$@"; do
-    app=$(jq -c --arg p "$pkg" '.apps[] | select(.id == $p)' "$ANDROID_OBTAINIUM_EXPORT")
-    url=$(jq -r '.url | rtrimstr("/")' <<<"${app:-null}" 2>/dev/null || true)
-    api=
-    case $url in
-      https://f-droid.org/*) source=("$pkg") ;;
-      https://github.com/*/*)
-        repo=${url#https://github.com/}
+  for entry in "$@"; do
+    pkg=${entry%%[@#]*} from=${entry#"${entry%%[@#]*}"} pattern='' api=''
+    if [[ $from == @*'#'?* ]]; then
+      pattern=${from#*#} from=${from%%#*}
+    fi
+    case $from in
+      '') source=("$pkg") ;;
+      @github:+([!/#])/+([!/#]))
+        repo=${from#@github:}
         api=https://api.github.com/repos/$repo/releases/latest
         source=(--github "$pkg=$repo")
         ;;
-      https://codeberg.org/*/*)
-        repo=${url#https://codeberg.org/}
-        api=https://codeberg.org/api/v1/repos/$repo/releases/latest
-        source=(--gitea "$pkg=codeberg.org/$repo")
+      @gitea:+([!/#])/+([!/#])/+([!/#]))
+        repo=${from#@gitea:}
+        api=https://${repo%%/*}/api/v1/repos/${repo#*/}/releases/latest
+        source=(--gitea "$pkg=$repo")
         ;;
       *)
-        echo "android: no source this can pin for $pkg (${url:-not in the Obtainium export})" >&2
+        echo "android: cannot read the source of $entry; write PKG@github:OWNER/REPO or PKG@gitea:HOST/OWNER/REPO, then an optional #PATTERN" >&2
         failed=1
         continue
         ;;
@@ -76,12 +82,22 @@ lock() {
         failed=1
         continue
       }
-      if asset=$(chosen_asset "$app" "$release"); then
+      if [ -n "$pattern" ]; then
+        asset=$(matching_asset "$pattern" "$release") || {
+          echo "android: $pkg: '$pattern' must match exactly one file of the newest release:" >&2
+          jq -r '.assets[].name | select(test("[.](apk|tar[.]gz)$")) | "  " + .' <<<"$release" >&2
+          failed=1
+          continue
+        }
         # A release file does not change, so a pin on this URL is current.
         [ "$(jq -r --arg p "$pkg" '.packages[$p].url' "$ANDROID_APPS_LOCK" 2>/dev/null)" != "$asset" ] || continue
         source=(--url "$pkg=$asset")
-      else
-        echo "android: $pkg: no single file matches the one Obtainium chose; guessing by name, check its url in the lock" >&2
+      elif jq -e 'any(.assets[].name; test("arm-?32.*[.]apk$"; "i"))' <<<"$release" >/dev/null; then
+        # nix-android takes a name it reads no CPU from for a universal build, and "arm32" is one.
+        echo "android: $pkg: its files say arm32, which nix-android would install on any phone; add #PATTERN to pick one:" >&2
+        jq -r '.assets[].name | select(endswith(".apk")) | "  " + .' <<<"$release" >&2
+        failed=1
+        continue
       fi
     fi
     pin "$abi" "${source[@]}" || {
@@ -121,7 +137,7 @@ fetch() {
 }
 
 ensure() {
-  local dry_run='' update='' pkg entry have apk apps='[]' installed manifest
+  local dry_run='' update='' pkg entry have apk apps='[]' installed manifest declared
   while [[ ${1:-} == --* ]]; do
     case $1 in
       --dry-run) dry_run=1 ;;
@@ -136,7 +152,8 @@ ensure() {
   fi
   [ -f "$ANDROID_APPS_LOCK" ] || die "no lock at $ANDROID_APPS_LOCK; apply with --update to write it"
   installed=$(list)
-  for pkg in "$@"; do
+  for declared in "$@"; do
+    pkg=${declared%%[@#]*}
     entry=$(jq -ce --arg p "$pkg" '.packages[$p] // empty' "$ANDROID_APPS_LOCK") \
       || die "$pkg is not in $ANDROID_APPS_LOCK; apply with --update to pin it"
     have=$(sed -n "s/^package:${pkg//./\\.} versionCode:\([0-9]*\).*/\1/p" <<<"$installed")
@@ -177,8 +194,8 @@ case $command in
   list) list ;;
   lock | ensure)
     : "${ANDROID_APPS_LOCK:?set it to the absolute path of the app lock file}"
-    [ $# -gt 0 ] || die "$command needs a package"
+    [ $# -gt 0 ] || die "$command needs an entry"
     "$command" "$@"
     ;;
-  *) die "usage: apps.sh list | ensure [--dry-run] [--update] PKG… | lock ABI PKG…" ;;
+  *) die "usage: apps.sh list | ensure [--dry-run] [--update] ENTRY… | lock ABI ENTRY…" ;;
 esac

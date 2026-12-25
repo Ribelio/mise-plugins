@@ -46,15 +46,14 @@ cat >mise.toml <<TOML
 ANDROID_SERIAL = "fake"
 ANDROID_APPS_LOCK = "$PWD/apps.lock.json"
 ANDROID_INSTALLER = "org.updater"
-ANDROID_OBTAINIUM_EXPORT = "$PWD/export.json"
 [bootstrap.packages]
 "android:org.missing" = "latest"
 "android:org.older" = "latest"
 "android:org.newer" = "latest"
 TOML
+echo arm64-v8a >"$FAKE_PHONE/abi"
 printf '%s\n' "org.older 1" "org.newer 9" "org.updater 1" >"$FAKE_PHONE/packages"
 { entry org.missing 5; entry org.older 5; entry org.newer 5; } | lock
-echo '{"apps": []}' >export.json
 
 reset
 out=$(mise bootstrap packages apply --dry-run 2>&1)
@@ -106,18 +105,57 @@ if out=$(mise bootstrap packages apply 2>&1); then false; fi
 has "$out" "org.missing is not in"
 [ "$(installs)" = 0 ]
 
-# upgrade moves the pin to the variant Obtainium chose, not the 32-bit or universal file beside it.
-variants=
-for v in arm32 arm64 universal; do
-  echo "org.older 7" >"$FAKE_WEB/app-v2.0.1-$v.apk"
-  variants+=" app-v2.0.1-$v.apk"
+# release FILE…: what every source's newest release holds; each file is org.app at versionCode 7.
+release() {
+  local f
+  for f; do echo "org.app 7" >"$FAKE_WEB/$f"; done
+  printf '%s\n' "$@" | jq -Rn '{assets: [inputs | {name: ., browser_download_url: "https://example.test/\(.)"}]}' \
+    >"$FAKE_WEB/latest"
+}
+# set_up ABI ENTRY: a phone with no app and no lock, set up from this one line.
+set_up() {
+  echo "$1" >"$FAKE_PHONE/abi"
+  echo "org.updater 1" >"$FAKE_PHONE/packages"
+  rm -f apps.lock.json
+  sed -i '/^"android:/d' mise.toml
+  echo "\"android:$2\" = \"latest\"" >>mise.toml
+  reset
+  mise bootstrap packages apply --update 2>&1
+}
+# picks FILE: org.app is pinned at FILE and on the phone, and mise finds it there.
+picks() {
+  [ "$(jq -r '.packages["org.app"].url' apps.lock.json)" = "https://example.test/$1" ]
+  grep -qx "org.app 7 org.updater" "$FAKE_PHONE/packages"
+  [ "$(installs)" = 1 ]
+  mise bootstrap packages apply >/dev/null 2>&1
+  [ "$(installs)" = 1 ]
+}
+
+# without a pattern each phone gets the file for its CPU.
+release app-arm64-v8a.apk app-armeabi-v7a.apk
+for source in github:o/r gitea:example.test/o/r; do
+  out=$(set_up arm64-v8a "org.app@$source")
+  picks app-arm64-v8a.apk
+  out=$(set_up armeabi-v7a "org.app@$source")
+  picks app-armeabi-v7a.apk
 done
-jq -n --arg v "$variants" '{assets: [$v | split(" ")[] | select(. != "") | {name: ., browser_download_url: "https://example.test/\(.)"}]}' \
-  >"$FAKE_WEB/latest"
-echo '{"apps": [{"id": "org.older", "url": "https://github.com/o/r", "preferredApkIndex": 1,
-  "apkUrls": "[[\"app-v1.9-arm32.apk\",\"\"],[\"app-v1.9-arm64.apk\",\"\"]]"}]}' >export.json
-sed -i '/org.missing/d; /org.newer/d' mise.toml
-out=$(mise bootstrap packages upgrade 2>&1)
-[ "$(jq -r '.packages["org.older"].url' apps.lock.json)" = https://example.test/app-v2.0.1-arm64.apk ]
-grep -q "^org.older 7" "$FAKE_PHONE/packages"
+
+# "arm32" is a name nix-android takes for universal: refused without a pattern, right with one.
+release app-arm32.apk app-arm64.apk app.apk
+for abi in arm64-v8a armeabi-v7a; do
+  if out=$(set_up "$abi" "org.app@github:o/r"); then false; fi
+  has "$out" "add #PATTERN"
+  [ "$(installs)" = 0 ]
+done
+out=$(set_up arm64-v8a "org.app@github:o/r#*-arm64.apk")
+picks app-arm64.apk
+out=$(set_up armeabi-v7a "org.app@github:o/r#*-arm[0-9]2.apk")
+picks app-arm32.apk
+
+# a pattern that matches several files or none, and a source that cannot be read, are refused.
+for entry in 'org.app@github:o/r#*.apk' 'org.app@github:o/r#nothing' 'org.app@o/r' 'org.app#*.apk' 'org.app@github:o/r#'; do
+  if out=$(set_up arm64-v8a "$entry"); then false; fi
+  [[ $out == *"must match exactly one"* || $out == *"cannot read the source"* ]]
+  [ "$(installs)" = 0 ]
+done
 echo "android: all passed"

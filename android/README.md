@@ -19,14 +19,15 @@ android-sdk = { version = "24.0", packages = ["build-tools;36.0.0"] }   # asks y
 [env]
 ANDROID_SERIAL = "emulator-5554"
 ANDROID_APPS_LOCK = "{{config_root}}/apps.lock.json"
-ANDROID_OBTAINIUM_EXPORT = "{{config_root}}/obtainium-export.json"
 
 [bootstrap.plugins]
 android = "git::https://github.com/Ribelio/mise-plugins.git//android?ref=android-v0.1.0"
 
 [bootstrap.packages]
-"android:org.fdroid.fdroid" = "latest"
-"android:com.limelight" = "latest"
+"android:org.fdroid.fdroid" = "latest"                                # from F-Droid
+"android:com.example.ava@github:brownard/Ava" = "latest"              # from GitHub releases
+"android:de.thomaskuenneth.benice@gitea:codeberg.org/tkuenneth/benice" = "latest"
+"android:org.localsend.localsend_app@github:localsend/localsend#*-arm64v8.apk" = "latest"
 ```
 
 ```sh
@@ -35,11 +36,26 @@ mise bootstrap packages apply            # install what is missing, at its pin
 mise bootstrap packages upgrade          # move the pins to the newest releases and install those
 ```
 
+## Where an app comes from
+
+| Entry | Source |
+| --- | --- |
+| `android:PACKAGE` | F-Droid |
+| `android:PACKAGE@github:OWNER/REPO` | The newest GitHub release |
+| `android:PACKAGE@gitea:HOST/OWNER/REPO` | The newest release on a Gitea or Forgejo host, such as `codeberg.org` |
+
+When a release holds several APKs, nix-android picks one: a universal build first, then the one for the
+phone's CPU, always with the declared package id. To choose yourself, end the entry with `#` and a
+pattern for the file's name, where `*` stands for anything. It must match exactly one file, so an
+entry with a CPU in its pattern is for phones of that CPU. A release that names a file `arm32` needs a
+pattern: nix-android would take that file for a universal build.
+
+Give each phone its own folder, with its own `mise.toml` and lock file.
+
 | Variable | Value |
 | --- | --- |
 | `ANDROID_SERIAL` | The phone, as `adb devices` names it |
 | `ANDROID_APPS_LOCK` | Absolute path of the lock file; commit it |
-| `ANDROID_OBTAINIUM_EXPORT` | An Obtainium export. It says where each app comes from; needed to pin, not to install |
 | `ANDROID_INSTALLER` | Optional. Package to record as the installer, such as `dev.imranr.obtainium`, so it can still update these apps in the background |
 
 mise 2026.12.17 or newer, `adb`, `bash`, `curl`, `gawk` and `jq` are needed always. Pinning also needs
@@ -49,12 +65,11 @@ mise's shims, not through `_.path`.
 ## What a pin holds
 
 The version, URL, SHA-256 and signing certificate. F-Droid apps are resolved through its signed index.
-GitHub and Codeberg apps come from the latest release (never a prerelease), and from it the variant
-Obtainium chose: the file with the same name apart from the version. When no single file fits, the
-plugin says so and picks one by package id. An APK signed with another key than the pinned one is
+Release apps never come from a prerelease. An APK signed with another key than the pinned one is
 refused. A pin is a minimum: a newer app on the phone stays.
 
-To pin without a phone attached: `bin/apps.sh lock arm64-v8a PACKAGE…` from the project's folder.
+To pin without a phone attached: `bin/apps.sh lock arm64-v8a ENTRY…` from the project's folder, with
+each entry as in `mise.toml`, without `android:`.
 Other sources (a direct URL, another F-Droid repository) are pinned with
 `$(mise where http:nix-android)/scripts/update-lock.sh`; its header lists the flags.
 
@@ -64,7 +79,6 @@ its release is gone.
 ## Limits
 
 - The main user only; no work profile or Private Space.
-- The export must come from a phone with the same CPU type: Obtainium's chosen files are for that CPU.
 - Single APKs, not split ones. Play Store apps are out of reach.
 - App data, logins and eSIMs do not move; Android gives adb no way to.
 - `mise bootstrap packages prune` does nothing here: uninstalling deletes an app's data.

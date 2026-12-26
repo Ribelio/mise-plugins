@@ -37,6 +37,9 @@ secure.lock_screen_show_silent_notifications = 1
 [bootstrap.settings.android-config.apps]
 "com.android.chrome/enabled" = false       # switched off
 "com.google.android.euicc/enabled" = true  # must stay on
+
+[bootstrap.settings.android-config.private-space]
+"com.google.android.gm/enabled" = false    # switched off in the private space only
 ```
 
 ```sh
@@ -59,12 +62,17 @@ mise bootstrap settings apply android-config
 | `app_ops."<package>/<OP>"` | `"allow"`, `"ignore"`, `"deny"`, `"default"` or `"foreground"` |
 | `battery_exempt."<package>"` | Whether battery optimization leaves the app alone |
 | `apps."<package>/enabled"` | `false` switches the app off for the main user, as Settings' Disable does; an app that is not installed counts as off. `true` says it must stay on |
+| `private-space."<package>/enabled"` | The same for the private space's own copy of the app, whether the space is locked or not. On a phone without one, every app counts as off there |
 | `suspended."<package>"` | Whether adb has suspended the app |
 | `locales."<package>"` | The app's languages, such as `"nl-NL,es-ES"`; `""` follows the system |
 | `app_links."<package>/<domain>"` | Whether the app opens that domain's links |
 
 nix-android can switch an app off, not on. When an app that must stay on turns out to be off or gone,
-`status` reports it and `apply` stops before it writes anything.
+`status` reports it and `apply` stops before it writes anything. It also stops when an app to switch off is
+that profile's home, phone, SMS or keyboard app, which Android itself would allow.
+
+To switch an app back on, change its line and run `adb shell pm enable --user USER PACKAGE`. The main user is
+0; `adb shell cmd user list -v` shows the private space's.
 
 In the keys that end in a package (`battery_exempt`, `suspended`, `locales`), do not declare both
 `com.example` and `com.example.more`: mise 2026.12.17 drops one of the two without a warning.

@@ -1,21 +1,33 @@
 #!/usr/bin/env bash
 # A phone kept in $FAKE_PHONE: one file per setting, `perm` holds true or false, `apps` and `off` the
-# packages it has and those switched off, `calls.log` every write.
+# packages it has and those switched off, `calls.log` every write. User 10 is a private space when
+# `apps.10` exists. `role.USER.ROLE` and `ime.USER` name the apps in use; `refuse` one pm will not switch off.
 set -u
 eval "set -- $*" # adb joins its arguments; the phone's shell splits them again
 [ "$1" != -s ] || shift 2
 [ "$1" != shell ] || shift
 file=$FAKE_PHONE/setting.${5:-}.${6:-}
+user=
+[[ "$*" != *"--user 10"* ]] || user=.10
 case "$*" in
   get-state) echo device ;;
+  "cmd user list -v")
+    echo "0: id=0, name=Owner, type=full.SYSTEM, flags=ADMIN (running)"
+    [ ! -f "$FAKE_PHONE/apps.10" ] || echo "1: id=10, name=Secret drawer, type=profile.PRIVATE, flags=PROFILE (parentId=0)"
+    ;;
+  "cmd role get-role-holders "*) cat "$FAKE_PHONE/role.$5.${6##*.}" 2>/dev/null || true ;;
+  "settings get --user "*" secure default_input_method") cat "$FAKE_PHONE/ime.$4" 2>/dev/null || echo null ;;
   getprop*) echo x86_64 ;;
   "settings get "*) if [ -f "$file" ]; then cat "$file"; else echo null; fi ;;
   "settings put "*) echo "$*" >>"$FAKE_PHONE/calls.log"; echo "$7" >"$file" ;;
   "pm list packages --show-versioncode"* | "pm list packages -3"*) echo "package:org.app versionCode:1" ;;
   "pm list packages -d "*) sed 's/^/package:/' "$FAKE_PHONE/off" ;;
-  "pm list packages -e "*) grep -vxFf "$FAKE_PHONE/off" "$FAKE_PHONE/apps" | sed 's/^/package:/' ;;
+  "pm list packages -e "*) grep -vxFf "$FAKE_PHONE/off$user" "$FAKE_PHONE/apps$user" | sed 's/^/package:/' ;;
   "pm list packages "*) sed 's/^/package:/' "$FAKE_PHONE/apps" ;;
-  "pm disable-user "*) echo "$*" >>"$FAKE_PHONE/calls.log"; echo "$5" >>"$FAKE_PHONE/off" ;;
+  "pm disable-user "*)
+    if [ "$5" = "$(cat "$FAKE_PHONE/refuse" 2>/dev/null)" ]; then echo "Cannot disable a protected package: $5"; exit 1; fi
+    echo "$*" >>"$FAKE_PHONE/calls.log"; echo "$5" >>"$FAKE_PHONE/off$user"
+    ;;
   "dumpsys package org.app")
     printf '%s\n' "Packages:" "  Package [org.app] (1):" "    versionCode=1" "    User 0: installed=true" \
       "      runtime permissions:" "        android.permission.CAMERA: granted=$(cat "$FAKE_PHONE/perm"), flags=[ ]"

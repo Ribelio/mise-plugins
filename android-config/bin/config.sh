@@ -5,6 +5,7 @@
 #   config.sh write  $CHANGES, [{key, to}, …]   → applied by nix-android's engine
 #
 # Parsing and writing are nix-android's (unmodified, a mise tool); this maps mise's keys to them.
+# Only the private space is written here: nix-android reaches the main user alone.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -30,12 +31,31 @@ put_text() { jq -cn --arg k "$1" --arg v "$2" '{($k): $v}'; }
 # put_member KEY LINE TEXT: true when TEXT has exactly LINE.
 put_member() { if grep -Fqx -- "$2" <<<"$3"; then put "$1" true; else put "$1" false; fi; }
 
-# Apps the main user has and can run. No list is a failed read, not a phone with every app off.
-enabled=''
+# Apps a user has and can run. No list is a failed read, not a phone with every app off.
+declare -A enabled=()
 load_enabled() {
-  [ -z "$enabled" ] || return 0
-  enabled=$(sh_ pm list packages -e --user 0)
-  [ -n "$enabled" ] || die "cannot read which apps are enabled"
+  [ -z "${enabled[$1]:-}" ] || return 0
+  enabled[$1]=$(sh_ pm list packages -e --user "$1")
+  [ -n "${enabled[$1]}" ] || die "cannot read which apps are enabled"
+}
+
+# The private space's user id, or nothing on a phone without one. Its name can be changed, its type not.
+private_user() {
+  local users
+  users=$(sh_ cmd user list -v)
+  [[ $users == *"id=0,"* ]] || die "cannot read the phone's users"
+  sed -n 's/.*id=\([0-9]*\),.*type=profile\.PRIVATE,.*/\1/p' <<<"$users"
+}
+
+# Refuse to switch off what USER needs to stay usable; Android would let adb do it.
+refuse_in_use() {
+  local user=$1 pkg=$2 role
+  for role in HOME DIALER SMS; do
+    [ "$(sh_ cmd role get-role-holders --user "$user" "android.app.role.$role")" != "$pkg" ] \
+      || die "$pkg is the ${role,,} app of user $user; choose another one before switching it off"
+  done
+  [[ $(sh_ settings get --user "$user" secure default_input_method) != "$pkg/"* ]] \
+    || die "$pkg is the keyboard of user $user; choose another one before switching it off"
 }
 
 declare -A dumps=()
@@ -94,8 +114,17 @@ read_key() {
       if [[ $(sh_ cmd deviceidle whitelist) == *",$rest,"* ]]; then put "$key" true; else put "$key" false; fi
       ;;
     apps.?*/enabled)
-      load_enabled
-      put_member "$key" "package:$pkg" "$enabled"
+      load_enabled 0
+      put_member "$key" "package:$pkg" "${enabled[0]}"
+      ;;
+    private-space.?*/enabled)
+      [ -n "${private+x}" ] || private=$(private_user)
+      if [ -n "$private" ]; then
+        load_enabled "$private"
+        put_member "$key" "package:$pkg" "${enabled[$private]}"
+      else
+        put "$key" false # no private space, so nothing is on in it
+      fi
       ;;
     suspended.?*)
       load_dump "$rest"
@@ -119,13 +148,31 @@ read_keys() {
 }
 
 write_changes() {
-  local manifest abi
+  local manifest abi pkg user out failed='' main=() private=()
   abi=$(sh_ getprop ro.product.cpu.abi)
   manifest=$(mktemp)
   # shellcheck disable=SC2064  # expand now: the variable is local
   trap "rm -f '$manifest'" EXIT
   jq --arg abi "$abi" -f "$root/bin/manifest.jq" <<<"$CHANGES" >"$manifest"
-  "$engine/converge.sh" "$manifest" --apply
+  # Every refusal comes before the first write.
+  mapfile -t main < <(jq -r '.android.disabled[]' "$manifest")
+  mapfile -t private < <(jq -r '.[] | .key | select(startswith("private-space.")) | ltrimstr("private-space.") | split("/")[0]' <<<"$CHANGES")
+  for pkg in "${main[@]}"; do refuse_in_use 0 "$pkg"; done
+  if [ "${#private[@]}" -gt 0 ]; then
+    user=$(private_user)
+    [ -n "$user" ] || die "this phone has no private space"
+    for pkg in "${private[@]}"; do refuse_in_use "$user" "$pkg"; done
+  fi
+  if jq -e 'any(.[]; .key | startswith("private-space.") | not)' <<<"$CHANGES" >/dev/null; then
+    "$engine/converge.sh" "$manifest" --apply
+  fi
+  for pkg in "${private[@]}"; do
+    out=$(sh_ pm disable-user --user "$user" "$pkg" 2>&1) || {
+      echo "android-config: Android refused to switch off $pkg in the private space: $out" >&2
+      failed=1
+    }
+  done
+  [ -z "$failed" ]
 }
 
 case ${1:-} in

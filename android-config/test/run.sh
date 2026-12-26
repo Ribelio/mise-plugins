@@ -88,6 +88,59 @@ TOML
   [ "$(writes)" = 0 ]
 done
 
+# the private space has its own table; without one, nothing is on in it.
+private() {
+  config <<TOML
+[bootstrap.settings.android-config.apps]
+"org.unwanted/enabled" = false
+[bootstrap.settings.android-config.private-space]
+$1
+TOML
+}
+private '"org.unwanted/enabled" = false'
+out=$(mise bootstrap settings status --missing android-config 2>&1)
+printf '%s\n' org.app org.unwanted org.second >"$FAKE_PHONE/apps.10"
+echo org.already.off >"$FAKE_PHONE/off.10"
+private '"org.unwanted/enabled" = false
+"org.absent/enabled" = false
+"org.app/enabled" = true'
+if out=$(mise bootstrap settings status --missing android-config 2>&1); then false; fi
+out=$(apply)
+[ "$(cat "$FAKE_PHONE/calls.log")" = "pm disable-user --user 10 org.unwanted" ] # the main user's is off already
+out=$(mise bootstrap settings status --missing android-config 2>&1)
+out=$(apply)
+[ "$(writes)" = 1 ]
+
+# must stay on, or in use: refused before anything is written, in either profile.
+echo org.app >"$FAKE_PHONE/role.10.HOME"
+echo org.second/.Keyboard >"$FAKE_PHONE/ime.10"
+for refused in 'org.gone/enabled" = true|must stay on' 'org.app/enabled" = false|home app' 'org.second/enabled" = false|keyboard'; do
+  private "\"${refused%|*}"
+  echo 'settings.global.other = 1' | sed 's/^settings/[bootstrap.settings.android-config.settings]\n&/; s/settings\.global/global/' >>mise.toml
+  if out=$(apply); then false; fi
+  has "$out" "${refused#*|}"
+  [ "$(writes)" = 0 ]
+done
+rm "$FAKE_PHONE/role.10.HOME" "$FAKE_PHONE/ime.10"
+echo org.wanted >"$FAKE_PHONE/role.0.DIALER"
+config <<'TOML'
+[bootstrap.settings.android-config.apps]
+"org.wanted/enabled" = false
+TOML
+if out=$(apply); then false; fi
+has "$out" "dialer app"
+[ "$(writes)" = 0 ]
+rm "$FAKE_PHONE/role.0.DIALER"
+
+# when Android refuses one app, the others still go off and the run fails with its words.
+echo org.app >"$FAKE_PHONE/refuse"
+private '"org.app/enabled" = false
+"org.second/enabled" = false'
+if out=$(apply); then false; fi
+has "$out" "Cannot disable a protected package"
+[ "$(cat "$FAKE_PHONE/calls.log")" = "pm disable-user --user 10 org.second" ]
+rm "$FAKE_PHONE/refuse" "$FAKE_PHONE/apps.10" "$FAKE_PHONE/off.10"
+
 # a phone that lists no app at all is a failed read.
 mv "$FAKE_PHONE/apps" "$FAKE_PHONE/apps.away"
 : >"$FAKE_PHONE/apps"

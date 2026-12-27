@@ -11,7 +11,6 @@ packages are `"omp:<plugin>@<owner/repo>"`. The settings half lives in the `omp-
 directory of this repo: one directory cannot be both kinds of plugin.
 
 - `hooks/` the four package hooks; `lib/omp_parse.lua` parsing (pure), `lib/omp_cli.lua` runs omp.
-- `types/` LuaCATS types (`mise-plugin.lua` is the jdx template verbatim, plus one timeout comment).
 - `mise.toml` only defines this plugin's `test` task, extending the root template. Tool pins,
   the lockfile and hk live at the repository root.
 

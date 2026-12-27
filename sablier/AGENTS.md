@@ -13,7 +13,6 @@ labelled `sablier.enable=true` and `sablier.group=<group>` exists, running or no
 - `hooks/` the four package hooks; `lib/sablier_project.lua` finds the compose project (from
   mise's working directory up), `lib/sablier_docker.lua` runs docker, `lib/sablier_group.lua`
   compares a group's services with its containers (pure).
-- `types/` LuaCATS types, copied verbatim from the `omp/` plugin in this repo.
 - `mise.toml` only defines this plugin's `test` task, extending the root template. Tool pins,
   the lockfile and hk live at the repository root.
 

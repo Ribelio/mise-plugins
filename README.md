@@ -41,6 +41,8 @@ omp-config = "git::https://github.com/Ribelio/mise-plugins.git//omp-config?ref=o
 
 This is a mise monorepo: the root `mise.toml` pins `lua-language-server`, `stylua` and `selene`
 and defines the `test` task template every plugin extends; `mise.lock` is the one lockfile.
+`types/` describes mise's Lua API to the editor and `lua-language-server`, for every plugin.
+Nothing loads it at run time.
 
 ```sh
 mise run check              # hk (LuaLS, selene, stylua per plugin), then every plugin's suite

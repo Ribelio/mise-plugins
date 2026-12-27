@@ -8,7 +8,7 @@ steps {
     glob = List("**/*.lua", "**/.luarc.json")
     workspace_indicator = ".luarc.json"
     dir = "{{workspace}}"
-    // Whole-plugin run: LuaLS resolves require() and the types/ library across files.
+    // Whole-plugin run: LuaLS resolves require() and the shared ../types library across files.
     check = "lua-language-server --check . --checklevel=Warning 2>&1 | tee /dev/stderr | grep -q 'no problems found'"
   }
   // types/ holds the upstream LuaCATS stubs verbatim; their unused locals are the type declarations.

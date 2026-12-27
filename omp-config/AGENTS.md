@@ -11,7 +11,6 @@ global `config.yml` through `omp config list --json --scope global` and `omp con
 Its package-manager sibling is the `omp/` plugin in this repo (a plugin directory can be one kind only).
 
 - Hooks: `hooks/settings_read.lua`, `hooks/settings_write.lua`. Shared code: `lib/omp_config.lua`.
-- Types: `types/` (LuaCATS; `mise-plugin.lua` is jdx's template, `mise-settings-plugin.lua` is ours).
 - Lua 5.1. Hook files and `metadata.lua` run on every load: top level is definitions only.
 - Test: `mise run //omp-config:test` from the repository root (isolated mise, `test/fake-omp` as `omp`, runs in about a second).
 - Check: `mise run check` from the repository root (hk: selene, lua-language-server, stylua; then every plugin's suite). `mise run //omp-config:format` fixes style.

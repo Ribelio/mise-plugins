@@ -5,7 +5,7 @@ root. Its sibling [`android`](../android/README.md) installs the apps.
 
 Reading and writing are [nix-android](https://github.com/devindudeman/nix-android)'s engine,
 downloaded by mise as a tool at commit `321707a` (unmodified, MIT licence). It needs no Nix,
-but mise 2026.12.17 or newer.
+but mise 2026.12.19 or newer.
 
 ## Use
 
@@ -73,9 +73,6 @@ that profile's home, phone, SMS or keyboard app, which Android itself would allo
 
 To switch an app back on, change its line and run `adb shell pm enable --user USER PACKAGE`. The main user is
 0; `adb shell cmd user list -v` shows the private space's.
-
-In the keys that end in a package (`battery_exempt`, `suspended`, `locales`), do not declare both
-`com.example` and `com.example.more`: mise 2026.12.17 drops one of the two without a warning.
 
 Android accepts any settings name, also one it never reads, and some it writes back itself. mise reads
 every key again after writing and fails if one did not stick.

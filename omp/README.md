@@ -62,7 +62,7 @@ recognise it and tries to add it again.
 | `status`, `apply`, `upgrade` (reading) | `omp plugin list --json` and `omp plugin marketplace list`, once each |
 | `apply` | `omp plugin marketplace add <source>` once per unregistered source, then `omp plugin install --scope user <plugin>@<catalog>` |
 | `apply --update` | `omp plugin marketplace update` first, to refresh the catalogs |
-| `upgrade` | `omp plugin upgrade --dry-run` once, then `omp plugin upgrade --scope user <plugin>@<catalog>` for each plugin it lists as outdated |
+| `upgrade` | with mise 2026.12.20 or newer, a refresh of the marketplace catalogs; `omp plugin upgrade --dry-run` once, then `omp plugin upgrade --scope user <plugin>@<catalog>` for each plugin it lists as outdated |
 | `prune --manager omp` | `omp plugin uninstall --scope user <plugin>@<catalog>` |
 
 Every omp command runs in your home directory, so a project's `.omp` directory is never read or

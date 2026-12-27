@@ -240,13 +240,13 @@ case_upgrade_touches_only_outdated() {
   eq "$(cat "$OMP_FAKE_STATE")" "$before"
   m bootstrap packages upgrade
   eq "$rc" 0
-  eq "$(mutating_calls)" "plugin upgrade --scope user kata@kata-plugin"
+  eq "$(mutating_calls)" $'plugin marketplace update\nplugin upgrade --scope user kata@kata-plugin'
   eq "$(installed)" $'kata-extras@kata-plugin user 2.0.0\nkata@kata-plugin user 1.3.0'
-  # Nothing outdated: no upgrade call at all.
+  # Nothing outdated: the catalogs are refreshed, nothing is upgraded.
   : >"$OMP_FAKE_LOG"
   m bootstrap packages upgrade
   eq "$rc" 0
-  eq "$(mutating_calls)" ""
+  eq "$(mutating_calls)" "plugin marketplace update"
   finish
 }
 

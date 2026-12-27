@@ -37,7 +37,8 @@ mise bootstrap packages upgrade          # move the pins to the newest releases 
 ```
 
 Each change is one line, such as `upgrade LocalSend 1.19.0 → 1.19.1`. The name is the comment after the
-app's line in `mise.toml`, or its package id without one.
+app's line in `mise.toml`, or its package id without one. `upgrade --dry-run` compares the installed apps with
+the pins you have, and says when Android will refuse one because the phone's copy has another signing key.
 
 `upgrade` covers every manager in the config, the computer's own packages too. Add `-m android` for the
 phone's apps only, or name one app: `mise bootstrap packages upgrade android:org.fdroid.fdroid`. An app

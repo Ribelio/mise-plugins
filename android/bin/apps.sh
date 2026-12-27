@@ -59,6 +59,46 @@ describe() {
   echo "upgrade $name $old → $new"
 }
 
+# Print the SHA-256 of each signing certificate of the installed PKG, or nothing when it cannot be
+# read. They come from its APK's signing block, some kilobytes before the zip's central directory:
+# copying whole APKs takes minutes. A key that was rotated has several.
+# https://source.android.com/docs/security/features/apksigning/v2#apk-signing-block
+installed_signers() {
+  local hex at=0 len cert
+  # shellcheck disable=SC2016  # for the phone's shell
+  hex=$(adb shell 'f=$(pm path --user 0 '"$1"' | sed -n "1s/^package://p"); s=$(stat -c %s "$f") || exit 1
+    dir=$(tail -c 6 "$f" | head -c 4 | od -An -tu4); from=$((s - dir))
+    [ "$(tail -c $((from + 16)) "$f" | head -c 16)" = "APK Sig Block 42" ] || exit 1
+    n=$(tail -c $((from + 24)) "$f" | head -c 8 | od -An -tu8)
+    tail -c $((from + n)) "$f" | head -c $((n - 24)) | od -An -v -tx1' </dev/null 2>/dev/null | tr -d ' \r\n') || return 0
+  # le32 OFFSET: the little-endian number there. Offsets count hex digits.
+  le32() { local h=${hex:$1:8}; echo $((16#${h:6:2}${h:4:2}${h:2:2}${h:0:2})); }
+  while [ "$at" -lt "${#hex}" ]; do
+    len=$(le32 "$at")
+    case ${hex:at+16:8} in
+      1a870971 | c06853f0 | 61ad931b) # signature schemes v2, v3 and v3.1
+        # past the lengths of the signers, the first one and its signed data; then past the digests
+        cert=$((at + 48)) cert=$((cert + 16 + 2 * $(le32 "$cert")))
+        printf '%s' "${hex:cert+8:2*$(le32 "$cert")}" | sed 's/../\\x&/g' | xargs -0 printf '%b' | sha256sum | cut -d' ' -f1
+        ;;
+    esac
+    at=$((at + 16 + 2 * len))
+  done
+}
+
+# Say so when Android will refuse to upgrade PKG, because its pin is signed with another key.
+check_signer() {
+  local pinned signers
+  pinned=$(jq -r '.signerSha256 // [] | .[]' <<<"$2")
+  [ -n "$pinned" ] || return 0
+  signers=$(installed_signers "$1")
+  if [ -z "$signers" ]; then
+    echo "  its signing key on the phone could not be read, so Android may refuse this upgrade"
+  elif ! grep -Fxqi -f <(echo "$pinned") <<<"$signers"; then
+    echo "  Android will refuse this: the copy on the phone has another signing key. Uninstalling it first would delete its data"
+  fi
+}
+
 # Print the source that the loaded mise files, highest precedence first, declare for PKG.
 # mise passes none for an app named on the command line.
 declared() {
@@ -246,10 +286,10 @@ ensure() {
     [ -z "$have" ] || [ "$have" -lt "$(jq .versionCode <<<"$entry")" ] || continue
     describe "$pkg" "$entry" "$have"
     if [ -n "$dry_run" ]; then
-      apk=/not-downloaded
-    else
-      apk=$(fetch "$entry") || die "could not download $pkg"
+      [ -z "$have" ] || check_signer "$pkg" "$entry"
+      continue
     fi
+    apk=$(fetch "$entry") || die "could not download $pkg"
     apps=$(jq -c --arg p "$pkg" --arg apk "$apk" --arg inst "${ANDROID_INSTALLER:-}" --argjson e "$entry" \
       '. + [{package: $p, versionCode: $e.versionCode, apk: $apk,
              installer: (if $inst == "" then null else $inst end)}]' <<<"$apps")
@@ -268,13 +308,8 @@ ensure() {
       inputMethod: {default: null, enabled: [], disabled: []}, locales: {}, permissions: {},
       roles: {}, settings: {global: {}, secure: {}, system: {}}, suspended: [], unsuspended: []}
   }' >"$manifest"
-  # Without the lines that `describe` printed already, and its hint to run a command of nix-android's.
-  local said='/^(install|upgrade)  |^installing .*[.]{3}$|^-- plan only/d'
-  if [ -n "$dry_run" ]; then
-    "$vendor/engine/converge.sh" "$manifest" | sed -E "$said" || [ $? -eq 3 ] # 3: changes pending
-  else
-    "$vendor/engine/converge.sh" "$manifest" --apply | sed -E "$said"
-  fi
+  # Without the lines that `describe` printed already.
+  "$vendor/engine/converge.sh" "$manifest" --apply | sed -E '/^(install|upgrade)  |^installing .*[.]{3}$/d'
 }
 
 command=${1:-}

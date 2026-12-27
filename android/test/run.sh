@@ -96,6 +96,40 @@ jq '.packages["org.older"].versionName = "1.10"' apps.lock.json >named.json && m
 says "upgrade Older App 1.9 → 1.10"
 [ "$(installs)" = 0 ]
 
+# a dry run compares the pin's key with the phone's copy, from its signing block, and copies no app.
+le() { printf "%0$((2 * $1))x" "$2" | sed 's/../& /g' | xargs -n1 | tac | sed 's/^/\\x/' | tr -d '\n'; }
+sized() { printf '%s' "$(le 4 "$(printf '%b' "$1" | wc -c)")$1"; }
+# signed_apk SCHEME CERT: an APK whose signing block holds padding, then CERT under that scheme's id.
+signed_apk() {
+  local value pair block size
+  value=$(sized "$(sized "$(sized "$(sized 'digests')$(sized "$(sized "$2")")")")")
+  pair="$(le 4 "$1")$value"
+  block="$(le 8 7)$(le 4 1114793335)pad$(le 8 "$(printf '%b' "$pair" | wc -c)")$pair"
+  size=$(($(printf '%b' "$block" | wc -c) + 24))
+  printf '%b' "contents$(le 8 $size)$block$(le 8 $size)APK Sig Block 42directoryPK\x05\x06$(le 12 0)$(le 4 $((size + 16)))$(le 2 0)"
+}
+pinned_key() {
+  jq --arg s "$(printf '%s' "$1" | sha256sum | cut -d' ' -f1)" '.packages["org.older"].signerSha256 = [$s]' apps.lock.json >k.json
+  mv k.json apps.lock.json
+}
+for scheme in $((0x7109871a)) $((0xf05368c0)) $((0x1b93ad61)); do
+  signed_apk "$scheme" "the key" >"$FAKE_PHONE/apk.org.older"
+  pinned_key "the key"
+  says "upgrade Older App 1.9 → 1.10"
+  [[ $out != *"signing key"* ]]
+  pinned_key "another key"
+  says "  Android will refuse this: the copy on the phone has another signing key. Uninstalling it first would delete its data"
+done
+for unreadable in '' 'not an APK at all, but longer than one'; do
+  echo "$unreadable" >"$FAKE_PHONE/apk.org.older"
+  says "  its signing key on the phone could not be read, so Android may refuse this upgrade"
+done
+rm "$FAKE_PHONE/apk.org.older"
+says "  its signing key on the phone could not be read, so Android may refuse this upgrade"
+[ ! -e "$FAKE_PHONE/pulls.log" ]
+[ "$(installs)" = 0 ]
+jq 'del(.packages["org.older"].signerSha256)' apps.lock.json >k.json && mv k.json apps.lock.json
+
 # no phone: said in words, with adb's reason, before anything is pinned.
 touch "$FAKE_PHONE/unplugged"
 for args in status apply 'apply --update' upgrade; do

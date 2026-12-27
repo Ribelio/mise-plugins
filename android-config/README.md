@@ -23,10 +23,6 @@ ANDROID_SERIAL = "emulator-5554"
 [bootstrap.plugins]
 android-config = "git::https://github.com/Ribelio/mise-plugins.git//android-config?ref=android-config-v0.1.0"
 
-[bootstrap.settings.android-config]
-dark_mode = true
-do_not_disturb = "priority"
-
 [bootstrap.settings.android-config.settings]
 global.animator_duration_scale = 0.5
 secure.lock_screen_show_silent_notifications = 1
@@ -53,19 +49,10 @@ mise bootstrap settings apply android-config
 | Key | Value |
 | --- | --- |
 | `settings.global.<name>`, `settings.secure.<name>`, `settings.system.<name>` | What `adb shell settings` stores. Numbers unquoted, `1`/`0` rather than `true`/`false` |
-| `dark_mode`, `data_saver` | `true` or `false` |
-| `do_not_disturb` | `"off"`, `"priority"`, `"alarms"` or `"total"` |
 | `roles.browser`, `roles.sms`, `roles.dialer`, `roles.home` | The default app's package |
-| `default_input_method` | A keyboard as `ime list -s` prints it |
-| `input_methods."<keyboard>"` | Whether that keyboard is enabled |
 | `permissions."<package>/<permission>"` | `true` grants, `false` revokes |
-| `app_ops."<package>/<OP>"` | `"allow"`, `"ignore"`, `"deny"`, `"default"` or `"foreground"` |
-| `battery_exempt."<package>"` | Whether battery optimization leaves the app alone |
 | `apps."<package>/enabled"` | `false` switches the app off for the main user, as Settings' Disable does; an app that is not installed counts as off. `true` says it must stay on |
 | `private-space."<package>/enabled"` | The same for the private space's own copy of the app, whether the space is locked or not. On a phone without one, every app counts as off there |
-| `suspended."<package>"` | Whether adb has suspended the app |
-| `locales."<package>"` | The app's languages, such as `"nl-NL,es-ES"`; `""` follows the system |
-| `app_links."<package>/<domain>"` | Whether the app opens that domain's links |
 
 nix-android can switch an app off, not on. When an app that must stay on turns out to be off or gone,
 `status` reports it and `apply` stops before it writes anything. It also stops when an app to switch off is

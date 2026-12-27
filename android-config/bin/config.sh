@@ -71,31 +71,10 @@ read_key() {
       [ "$out" = null ] || jq -cn --arg k "$key" --arg v "$out" \
         '{($k): ($v | if test("^-?(0|[1-9][0-9]*)([.][0-9]+)?$") then tonumber else . end)}'
       ;;
-    dark_mode)
-      case $(sh_ cmd uimode night) in
-        *yes) put "$key" true ;;
-        *no) put "$key" false ;;
-      esac
-      ;;
-    data_saver)
-      case $(sh_ cmd netpolicy get restrict-background) in
-        *enabled) put "$key" true ;;
-        *disabled) put "$key" false ;;
-      esac
-      ;;
-    do_not_disturb)
-      out=$(sh_ settings get --user 0 global zen_mode | zen_mode_name) || die "cannot read Do Not Disturb"
-      put_text "$key" "$out"
-      ;;
     roles.browser | roles.sms | roles.dialer | roles.home)
       out=$(sh_ cmd role get-role-holders --user 0 "android.app.role.${rest^^}")
       [ -z "$out" ] || put_text "$key" "$out"
       ;;
-    default_input_method)
-      out=$(sh_ settings get --user 0 secure default_input_method)
-      [ "$out" = null ] || put_text "$key" "$out"
-      ;;
-    input_methods.?*/?*) put_member "$key" "$rest" "$(sh_ ime list -s --user 0)" ;;
     permissions.?*/?*)
       load_dump "$pkg"
       out=$({ permission_user_block 0 || true; } <<<"${dumps[$pkg]}")
@@ -105,13 +84,6 @@ read_key() {
         *granted=true*) put "$key" true ;;
         *granted=false*) put "$key" false ;;
       esac
-      ;;
-    app_ops.?*/?*)
-      out=$(sh_ appops get --user 0 "$pkg" "$item" 2>/dev/null | appop_mode_from_output "$item") || return 0
-      put_text "$key" "$out"
-      ;;
-    battery_exempt.?*)
-      if [[ $(sh_ cmd deviceidle whitelist) == *",$rest,"* ]]; then put "$key" true; else put "$key" false; fi
       ;;
     apps.?*/enabled)
       load_enabled 0
@@ -126,17 +98,6 @@ read_key() {
         put "$key" false # no private space, so nothing is on in it
       fi
       ;;
-    suspended.?*)
-      load_dump "$rest"
-      if has_shell_suspension_in_dump 0 <<<"${dumps[$rest]}"; then put "$key" true; else put "$key" false; fi
-      ;;
-    locales.?*)
-      out=$(sh_ cmd locale get-app-locales "$rest" --user 0)
-      [[ $out == *" are ["*"]" ]] || return 0
-      out=${out##*[}
-      put_text "$key" "${out%]}"
-      ;;
-    app_links.?*/?*) put_member "$key" "$item" "$(sh_ pm get-app-links --user 0 "$pkg" | app_link_selected_domains)" ;;
     *) die "unknown key $family${rest:+ ($key)}; the README lists them" ;;
   esac
 }

@@ -17,13 +17,13 @@ omp settings (`omp config`) are a different plugin type: see the `omp-config` pl
 
 ## Install
 
-Pin a tag with `?ref=omp-vX.Y.Z`. A full commit SHA as the `?ref` value also works and cannot
-move; mise rejects abbreviated SHAs.
+With mise 2026.12.17 or newer, which locks the newest matching tag's commit in `mise.lock`;
+`mise upgrade` moves it:
 
 ```toml
 # mise.toml
 [bootstrap.plugins]
-omp = "git::https://github.com/Ribelio/mise-plugins.git//omp?ref=omp-v0.1.0"
+omp = { url = "git::https://github.com/Ribelio/mise-plugins.git//omp", version = "0.1", version_prefix = "omp-v" }
 ```
 
 ```sh
@@ -32,7 +32,7 @@ mise bootstrap plugins apply
 mise plugins install package:omp 'git::https://github.com/Ribelio/mise-plugins.git//omp?ref=omp-v0.1.0'
 ```
 
-Without `?ref`, you get the default branch.
+Without `version` or `?ref`, you get the default branch.
 
 `omp` must be on `PATH`, or in your global `[tools]`. mise does not install it for you.
 Tools declared only in a project's `mise.toml` are not visible to plugins.

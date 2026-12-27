@@ -16,22 +16,22 @@ removes the stopped containers of groups that mise created and no config declare
 
 ## Install
 
-Pin a tag with `?ref=sablier-vX.Y.Z`. A full commit SHA as the `?ref` value also works and cannot
-move; mise rejects abbreviated SHAs.
+With mise 2026.12.17 or newer, which locks the newest matching tag's commit in `mise.lock`;
+`mise upgrade` moves it:
 
 ```toml
 # mise.toml
 [bootstrap.plugins]
-sablier = "git::https://github.com/Ribelio/mise-plugins.git//sablier?ref=sablier-v0.2.0"
+sablier = { url = "git::https://github.com/Ribelio/mise-plugins.git//sablier", version = "0.3", version_prefix = "sablier-v" }
 ```
 
 ```sh
 mise bootstrap plugins apply
 # or, without a config entry:
-mise plugins install package:sablier 'git::https://github.com/Ribelio/mise-plugins.git//sablier?ref=sablier-v0.2.0'
+mise plugins install package:sablier 'git::https://github.com/Ribelio/mise-plugins.git//sablier?ref=sablier-v0.3.0'
 ```
 
-Without `?ref`, you get the default branch.
+Without `version` or `?ref`, you get the default branch.
 
 `docker` (with the compose plugin) and `fnox` must be on `PATH`, or in your global `[tools]`.
 mise does not install them for you. Tools declared only in a project's `mise.toml` are not visible

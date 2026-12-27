@@ -10,31 +10,30 @@ README, tests and release tags.
 | [`omp-config`](omp-config/README.md) | Settings plugin: declare `omp config` values in `mise.toml` | `omp-config-v0.2.0` |
 | [`android`](android/README.md) | Package manager plugin: a phone's apps over adb, from a lock file | none yet |
 | [`android-config`](android-config/README.md) | Settings plugin: a phone's Android settings over adb | none yet |
-| [`sablier`](sablier/README.md) | Package manager plugin for [Sablier](https://sablierapp.dev) groups | `sablier-v0.2.0` |
+| [`sablier`](sablier/README.md) | Package manager plugin for [Sablier](https://sablierapp.dev) groups | `sablier-v0.3.0` |
 
 ## Install
 
 A plugin installs from its subdirectory of this repository. Tags are prefixed with the plugin
-name, so pin one with `?ref=<plugin>-vX.Y.Z`:
-
-```text
-git::https://github.com/Ribelio/mise-plugins.git//<plugin>?ref=<plugin>-vX.Y.Z
-```
-
-By hand, or in `mise.toml` (the plugin's README says which section and name it expects):
-
-```sh
-mise plugins install omp-config 'git::https://github.com/Ribelio/mise-plugins.git//omp-config?ref=omp-config-v0.2.0'
-mise plugins install package:omp 'git::https://github.com/Ribelio/mise-plugins.git//omp?ref=omp-v0.1.0'
-mise plugins install package:sablier 'git::https://github.com/Ribelio/mise-plugins.git//sablier?ref=sablier-v0.2.0'
-```
+name. In `mise.toml`, with mise 2026.12.17 or newer (the plugin's README says which name it expects):
 
 ```toml
 # mise.toml
 [bootstrap.plugins]
-omp = "git::https://github.com/Ribelio/mise-plugins.git//omp?ref=omp-v0.1.0"
-sablier = "git::https://github.com/Ribelio/mise-plugins.git//sablier?ref=sablier-v0.2.0"
-omp-config = "git::https://github.com/Ribelio/mise-plugins.git//omp-config?ref=omp-config-v0.2.0"
+omp = { url = "git::https://github.com/Ribelio/mise-plugins.git//omp", version = "0.1", version_prefix = "omp-v" }
+sablier = { url = "git::https://github.com/Ribelio/mise-plugins.git//sablier", version = "0.3", version_prefix = "sablier-v" }
+omp-config = { url = "git::https://github.com/Ribelio/mise-plugins.git//omp-config", version = "0.2", version_prefix = "omp-config-v" }
+```
+
+mise installs the newest tag that matches `version` and locks its commit in `mise.lock`;
+`mise upgrade` moves it.
+
+By hand, name the tag:
+
+```sh
+mise plugins install omp-config 'git::https://github.com/Ribelio/mise-plugins.git//omp-config?ref=omp-config-v0.2.0'
+mise plugins install package:omp 'git::https://github.com/Ribelio/mise-plugins.git//omp?ref=omp-v0.1.0'
+mise plugins install package:sablier 'git::https://github.com/Ribelio/mise-plugins.git//sablier?ref=sablier-v0.3.0'
 ```
 
 ## Develop

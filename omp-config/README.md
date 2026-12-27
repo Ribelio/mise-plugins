@@ -11,15 +11,15 @@ same repository.
 
 ## Install
 
-Pin a tag with `?ref=omp-config-vX.Y.Z`, or a full commit SHA as the `?ref` value (mise rejects
-abbreviated SHAs). In `mise.toml`:
+In `mise.toml`, with mise 2026.12.17 or newer. It locks the newest matching tag's commit in
+`mise.lock`, and `mise upgrade` moves it:
 
 ```toml
 [settings]
 experimental = true
 
 [bootstrap.plugins]
-omp-config = "git::https://github.com/Ribelio/mise-plugins.git//omp-config?ref=omp-config-v0.2.0"
+omp-config = { url = "git::https://github.com/Ribelio/mise-plugins.git//omp-config", version = "0.2", version_prefix = "omp-config-v" }
 ```
 
 Then `mise bootstrap plugins apply`. Or install it once by hand:

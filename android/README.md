@@ -21,7 +21,7 @@ ANDROID_SERIAL = "emulator-5554"
 ANDROID_APPS_LOCK = "{{config_root}}/apps.lock.json"
 
 [bootstrap.plugins]
-android = "git::https://github.com/Ribelio/mise-plugins.git//android?ref=android-v0.1.0"
+android = { url = "git::https://github.com/Ribelio/mise-plugins.git//android", version = "0.1", version_prefix = "android-v" }
 
 [bootstrap.packages]
 "android:com.example.ava" = "github:brownard/Ava"

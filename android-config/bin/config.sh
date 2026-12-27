@@ -8,7 +8,8 @@
 # An app's key ends in a name the user picked and its value is the package. When the app is as its
 # table says, `read` returns that package, so mise sees no change.
 # Parsing and writing are nix-android's (unmodified, a mise tool); this maps mise's keys to them.
-# Only the private space is written here: nix-android reaches the main user alone.
+# Two things are written here: the private space, as nix-android reaches the main user alone, and
+# switching an app on, which it never does.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -27,6 +28,15 @@ sh_() {
   local arg remote=
   for arg in "$@"; do remote+=" '${arg//\'/\'\\\'\'}'"; done
   adb shell "$remote" </dev/null | tr -d '\r'
+}
+
+# An unreachable phone is an error, not a phone with nothing set.
+reach_phone() {
+  local out
+  out=$(adb get-state 2>&1 >/dev/null) && return
+  out=${out##*error: }
+  die "no answer from the phone: ${out%%$'\n'*}
+Is it plugged in with USB debugging on, or connected over wireless debugging? \`adb devices\` must list it as \"device\"; when it says \"unauthorized\", accept the prompt on the phone."
 }
 
 put_text() { jq -cn --arg k "$1" --arg v "$2" '{($k): $v}'; }
@@ -64,15 +74,16 @@ refuse_in_use() {
 declare -A dumps=()
 load_dump() { [ -n "${dumps[$1]+x}" ] || dumps[$1]=$(sh_ dumpsys package "$1"); }
 
-# read_key KEY [PACKAGE]
+# read_key KEY INFO: INFO is the package of an app's key, and the type of any other's declared value.
 read_key() {
-  local key=$1 pkg=${2:-} rest=${1#*.} out
+  local key=$1 pkg=$2 rest=${1#*.} out
   case $key in
     settings.global.?* | settings.secure.?* | settings.system.?*)
       out=$(sh_ settings get --user 0 "${rest%%.*}" "${rest#*.}")
-      # Android stores text; a plain number comes back as one, as the config writes it.
-      [ "$out" = null ] || jq -cn --arg k "$key" --arg v "$out" \
-        '{($k): ($v | if test("^-?(0|[1-9][0-9]*)([.][0-9]+)?$") then tonumber else . end)}'
+      # Android stores text; it comes back as the config writes it: true for 1, a number, or text.
+      [ "$out" = null ] || jq -cn --arg k "$key" --arg v "$out" --arg type "$2" \
+        '{($k): ($v | if $type == "boolean" and (. == "1" or . == "0") then . == "1"
+          elif $type != "string" and test("^-?(0|[1-9][0-9]*)([.][0-9]+)?$") then tonumber else . end)}'
       ;;
     roles.browser | roles.sms | roles.dialer | roles.home)
       out=$(sh_ cmd role get-role-holders --user 0 "android.app.role.${rest^^}")
@@ -105,7 +116,7 @@ read_key() {
 
 read_keys() {
   local entries key pkg
-  # Each key, and for an app's the package it declares.
+  # Each key with its INFO for read_key.
   entries=$(jq -r --arg keys "$KEYS" '. as $declared | $keys / "\n"
     | (map(select(startswith("off."))) | map({($declared[.] | tostring): .}) | add) as $off
     | (.[] | select(startswith("keep-on.")) | . as $key | $off[$declared[$key] | tostring] // empty
@@ -115,13 +126,22 @@ read_keys() {
         . as $key | $declared[$key]
         | if type == "string" and test("^[A-Za-z0-9_]+([.][A-Za-z0-9_]+)+$") then "\($key)\t\(.)"
           else error("\($key) must be a package, such as \"com.google.android.gm\"") end
-      else . end' <<<"$DECLARED")
-  adb get-state >/dev/null # an unreachable phone is an error, not a phone with nothing set
+      else "\(.)\t\($declared[.] | type)" end' <<<"$DECLARED")
+  reach_phone
   while IFS=$'\t' read -r key pkg; do read_key "$key" "$pkg"; done <<<"$entries" | jq -s 'add // {}'
 }
 
+# switch enable|disable-user USER PACKAGE: false, with Android's own words, when it refuses.
+switch() {
+  local out
+  out=$(sh_ pm "$1" --user "$2" "$3" 2>&1) || {
+    echo "android-config: Android refused to ${1%-user} $3 for user $2: $out" >&2
+    return 1
+  }
+}
+
 write_changes() {
-  local manifest abi pkg user out failed='' main=() private=()
+  local manifest abi pkg user have failed='' main=() keep=() private=()
   abi=$(sh_ getprop ro.product.cpu.abi)
   manifest=$(mktemp)
   # shellcheck disable=SC2064  # expand now: the variable is local
@@ -130,21 +150,25 @@ write_changes() {
   # Every refusal comes before the first write.
   mapfile -t main < <(jq -r '.android.disabled[]' "$manifest")
   mapfile -t private < <(jq -r '.[] | select(.key | startswith("private-space-off.")) | .to' <<<"$CHANGES")
+  mapfile -t keep < <(jq -r '.[] | select(.key | startswith("keep-on.")) | .to' <<<"$CHANGES")
   for pkg in "${main[@]}"; do refuse_in_use 0 "$pkg"; done
+  if [ "${#keep[@]}" -gt 0 ]; then
+    have=$(sh_ pm list packages --user 0)
+    for pkg in "${keep[@]}"; do
+      grep -Fqx -- "package:$pkg" <<<"$have" \
+        || die "$pkg must stay on, but it is not installed. If it came with the phone: adb shell pm install-existing --user 0 $pkg"
+    done
+  fi
   if [ "${#private[@]}" -gt 0 ]; then
     user=$(private_user)
     [ -n "$user" ] || die "this phone has no private space"
     for pkg in "${private[@]}"; do refuse_in_use "$user" "$pkg"; done
   fi
-  if jq -e 'any(.[]; .key | startswith("private-space-off.") | not)' <<<"$CHANGES" >/dev/null; then
+  if jq -e 'any(.[]; .key | test("^(keep-on|private-space-off)[.]") | not)' <<<"$CHANGES" >/dev/null; then
     "$engine/converge.sh" "$manifest" --apply
   fi
-  for pkg in "${private[@]}"; do
-    out=$(sh_ pm disable-user --user "$user" "$pkg" 2>&1) || {
-      echo "android-config: Android refused to switch off $pkg in the private space: $out" >&2
-      failed=1
-    }
-  done
+  for pkg in "${keep[@]}"; do switch enable 0 "$pkg" || failed=1; done
+  for pkg in "${private[@]}"; do switch disable-user "$user" "$pkg" || failed=1; done
   [ -z "$failed" ]
 }
 

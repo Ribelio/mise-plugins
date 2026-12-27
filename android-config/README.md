@@ -25,7 +25,7 @@ android-config = { url = "git::https://github.com/Ribelio/mise-plugins.git//andr
 
 [bootstrap.settings.android-config.settings]
 global.animator_duration_scale = 0.5
-secure.lock_screen_show_silent_notifications = 1
+secure.lock_screen_show_silent_notifications = true
 
 [bootstrap.settings.android-config.permissions.CAMERA]
 "Example app" = "com.example.app"
@@ -50,22 +50,21 @@ mise bootstrap settings apply android-config
 
 | Key | Value |
 | --- | --- |
-| `settings.global.<name>`, `settings.secure.<name>`, `settings.system.<name>` | What `adb shell settings` stores. Numbers unquoted, `1`/`0` rather than `true`/`false` |
+| `settings.global.<name>`, `settings.secure.<name>`, `settings.system.<name>` | What `adb shell settings` stores; `true` and `false` stand for its `1` and `0` |
 | `roles.browser`, `roles.sms`, `roles.dialer`, `roles.home` | The default app's package |
 | `permissions.<PERMISSION>.<name>` | The package that gets `android.permission.<PERMISSION>` |
 | `off.<name>` | The package of an app to switch off for the main user, as Settings' Disable does; an app that is not installed counts as off |
-| `keep-on.<name>` | The package of an app that must stay on |
+| `keep-on.<name>` | The package of an app that must stay on; it is switched back on when it is off |
 | `private-space-off.<name>` | Like `off`, for the private space's own copy of the app, whether the space is locked or not. On a phone without one, every app counts as off there |
 
 `<name>` is yours to choose; only the package reaches the phone. Taking a line out changes nothing on the
 phone: the app stays off, or keeps its permission.
 
-nix-android can switch an app off, not on. When an app that must stay on turns out to be off or gone,
-`status` reports it and `apply` stops before it writes anything. It also stops when an app to switch off is
-that profile's home, phone, SMS or keyboard app, which Android itself would allow.
+`apply` stops before it writes anything when an app that must stay on is not installed, or when an app to
+switch off is that profile's home, phone, SMS or keyboard app, which Android itself would allow.
 
-To switch an app back on, take its line out and run `adb shell pm enable --user USER PACKAGE`. The main user is
-0; `adb shell cmd user list -v` shows the private space's.
+To switch an app back on, move its line from `off` to `keep-on`. In the private space, take its line out and
+run `adb shell pm enable --user USER PACKAGE`; `adb shell cmd user list -v` shows the private space's user.
 
 Android accepts any settings name, also one it never reads, and some it writes back itself. mise reads
 every key again after writing and fails if one did not stick.

@@ -10,7 +10,10 @@ file=$FAKE_PHONE/setting.${5:-}.${6:-}
 user=
 [[ "$*" != *"--user 10"* ]] || user=.10
 case "$*" in
-  get-state) echo device ;;
+  get-state)
+    [ ! -f "$FAKE_PHONE/unplugged" ] || { echo "error: device 'fake' not found" >&2; exit 1; }
+    echo device
+    ;;
   "cmd user list -v")
     echo "0: id=0, name=Owner, type=full.SYSTEM, flags=ADMIN (running)"
     [ ! -f "$FAKE_PHONE/apps.10" ] || echo "1: id=10, name=Secret drawer, type=profile.PRIVATE, flags=PROFILE (parentId=0)"
@@ -24,6 +27,7 @@ case "$*" in
   "pm list packages -d "*) sed 's/^/package:/' "$FAKE_PHONE/off" ;;
   "pm list packages -e "*) grep -vxFf "$FAKE_PHONE/off$user" "$FAKE_PHONE/apps$user" | sed 's/^/package:/' ;;
   "pm list packages "*) sed 's/^/package:/' "$FAKE_PHONE/apps" ;;
+  "pm enable --user 0 "*) echo "$*" >>"$FAKE_PHONE/calls.log"; sed -i "/^$5\$/d" "$FAKE_PHONE/off" ;;
   "pm disable-user "*)
     if [ "$5" = "$(cat "$FAKE_PHONE/refuse" 2>/dev/null)" ]; then echo "Cannot disable a protected package: $5"; exit 1; fi
     echo "$*" >>"$FAKE_PHONE/calls.log"; echo "$5" >>"$FAKE_PHONE/off$user"

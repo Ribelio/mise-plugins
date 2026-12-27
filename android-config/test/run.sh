@@ -69,19 +69,27 @@ out=$(mise bootstrap settings status --missing android-config 2>&1)
 out=$(apply)
 [ "$(writes)" = 1 ]
 
-# an app that must stay on and is not stops the run before anything is written.
-for lost in org.already.off org.absent; do
+# an app that must stay on is switched back on; one the phone lacks stops the run before any write.
+keep_on() {
   config <<TOML
 [bootstrap.settings.android-config.off]
 App = "org.app"
 [bootstrap.settings.android-config.keep-on]
-Lost = "$lost"
+"Off already" = "org.already.off"
+$1
 TOML
-  if out=$(mise bootstrap settings status --missing android-config 2>&1); then false; fi
-  if out=$(apply); then false; fi
-  has "$out" "Lost ($lost) must stay on"
-  [ "$(writes)" = 0 ]
-done
+}
+keep_on 'Lost = "org.absent"'
+if out=$(mise bootstrap settings status --missing android-config 2>&1); then false; fi
+if out=$(apply); then false; fi
+has "$out" "org.absent must stay on, but it is not installed"
+[ "$(writes)" = 0 ]
+keep_on ''
+out=$(apply)
+[ "$(cat "$FAKE_PHONE/calls.log")" = "pm disable-user --user 0 org.app
+pm enable --user 0 org.already.off" ]
+out=$(mise bootstrap settings status --missing android-config 2>&1)
+printf '%s\n' org.already.off org.unwanted >"$FAKE_PHONE/off"
 
 # an app in both tables is refused, not switched off.
 config <<'TOML'
@@ -154,13 +162,38 @@ if out=$(mise bootstrap settings status android-config 2>&1); then false; fi
 has "$out" "cannot read which apps are enabled"
 mv "$FAKE_PHONE/apps.away" "$FAKE_PHONE/apps"
 
+# true and false are Android's 1 and 0, a quoted number is that number, and other text is left alone.
+echo 1 >"$FAKE_PHONE/setting.global.on_already"
+echo yes >"$FAKE_PHONE/setting.global.odd"
+config <<'TOML'
+[bootstrap.settings.android-config.settings]
+global.on_already = true
+global.on = true
+global.off = false
+global.odd = true
+global.quoted = "7"
+global.word = "true"
+TOML
+out=$(apply)
+[ "$(writes)" = 5 ]
+[ "$(cd "$FAKE_PHONE" && cat setting.global.{on,off,odd,quoted,word} | xargs)" = "1 0 1 7 true" ]
+out=$(mise bootstrap settings status --missing android-config 2>&1)
+out=$(apply)
+[ "$(writes)" = 5 ]
+
+# no phone: said in words, with adb's reason.
+touch "$FAKE_PHONE/unplugged"
+if out=$(mise bootstrap settings status android-config 2>&1); then false; fi
+has "$out" "no answer from the phone: device 'fake' not found"
+has "$out" "Is it plugged in"
+rm "$FAKE_PHONE/unplugged"
+
 # mistakes are refused before anything is written.
 config <<'TOML'
 [bootstrap.settings.android-config.settings]
-global.quoted = "1"
+global.list = ["a"]
 TOML
 if out=$(apply); then false; fi
-has "$out" "without quotes"
 for value in false '"Gmail"' '""'; do
   config <<TOML
 [bootstrap.settings.android-config.off]

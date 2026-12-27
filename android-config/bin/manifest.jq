@@ -1,9 +1,9 @@
 # mise's changes, [{key, to}, …], as a nix-android manifest that declares only those.
 def setting($key):
-  if type == "number" then tostring
-  elif type != "string" then error("\($key): Android stores 1 and 0, not true and false")
-  elif test("^-?(0|[1-9][0-9]*)([.][0-9]+)?$") then error("\($key): write \(.) without quotes")
-  else . end;
+  if type == "boolean" then (if . then "1" else "0" end)
+  elif type == "number" then tostring
+  elif type == "string" then .
+  else error("\($key) must be true, false, a number or text") end;
 
 reduce .[] as $c ({
     manifestVersion: 6,
@@ -25,7 +25,5 @@ reduce .[] as $c ({
       .android.permissions[$to] |= (. // {grant: [], revoke: [], flags: {}})
       | .android.permissions[$to].grant += ["android.permission.\($rest | split(".")[0])"]
     elif $family == "off" then .android.disabled += [$to]
-    elif $family == "keep-on" then
-      error("\($rest) (\($to)) must stay on, but it is switched off or not installed. This plugin never switches an app on: `adb shell pm enable \($to)`")
-    elif $family == "private-space-off" then . # config.sh writes it
+    elif $family == "keep-on" or $family == "private-space-off" then . # config.sh writes these
     else error("unknown key \($key)") end)

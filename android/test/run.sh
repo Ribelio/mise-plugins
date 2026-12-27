@@ -29,6 +29,7 @@ cd "$root/project"
 trap 'echo "FAIL at line $LINENO: ${out:-}" >&2' ERR
 
 has() { [[ $1 == *"$2"* ]]; }
+has_line() { grep -qxF "mise [android] $2" <<<"$1"; }
 installs() { grep -c ' install ' "$FAKE_PHONE/calls.log" || true; }
 reset() { : >"$FAKE_PHONE/calls.log"; }
 # entry PKG CODE: serve an APK for PKG and print its lock entry.
@@ -48,7 +49,7 @@ ANDROID_APPS_LOCK = "$PWD/apps.lock.json"
 ANDROID_INSTALLER = "org.updater"
 [bootstrap.packages]
 "android:org.missing" = "fdroid"
-"android:org.older" = "fdroid"
+"android:org.older" = "fdroid"  # Older App
 "android:org.newer" = "fdroid"
 TOML
 echo arm64-v8a >"$FAKE_PHONE/abi"
@@ -57,7 +58,8 @@ printf '%s\n' "org.older 1" "org.newer 9" "org.updater 1" >"$FAKE_PHONE/packages
 
 reset
 out=$(mise bootstrap packages apply --dry-run 2>&1)
-has "$out" "install  org.missing"
+has "$out" "install org.missing build 5"
+[[ $out != *"plan only"* && $out != *"install  "* ]]
 [ "$(installs)" = 0 ]
 
 # apply installs what is missing, and records the updater; it upgrades nothing.
@@ -79,9 +81,35 @@ printf 'Signer #1 certificate SHA-256 digest: %064d\n' 1
 SIGNER
 chmod +x "$root/bin/aapt2" "$root/bin/apksigner"
 
+# upgrade names the app and both versions; a dry run says the same and installs nothing.
+says() {
+  out=$(mise bootstrap packages upgrade --dry-run 2>&1)
+  has_line "$out" "$1"
+}
+reset
+says "upgrade Older App build 1 → build 5"
+echo 1.9 >"$FAKE_PHONE/version.org.older"
+says "upgrade Older App 1.9 build 1 → build 5"
+jq '.packages["org.older"].versionName = "1.9"' apps.lock.json >named.json && mv named.json apps.lock.json
+says "upgrade Older App 1.9 build 1 → 1.9 build 5"
+jq '.packages["org.older"].versionName = "1.10"' apps.lock.json >named.json && mv named.json apps.lock.json
+says "upgrade Older App 1.9 → 1.10"
+[ "$(installs)" = 0 ]
+
+# no phone: said in words, with adb's reason, before anything is pinned.
+touch "$FAKE_PHONE/unplugged"
+for args in status apply 'apply --update' upgrade; do
+  # shellcheck disable=SC2086  # the arguments of one command
+  if out=$(mise bootstrap packages $args 2>&1); then false; fi
+  has "$out" "no answer from the phone: device 'fake' not found"
+  has "$out" "Is it plugged in"
+done
+rm "$FAKE_PHONE/unplugged"
+
 # upgrade raises only what is below its pin, and keeps a pin it cannot refresh.
 reset
 out=$(mise bootstrap packages upgrade 2>&1)
+has_line "$out" "upgrade Older App 1.9 → 1.10"
 [ "$(installs)" = 1 ]
 grep -qx "org.older 5 org.updater" "$FAKE_PHONE/packages"
 grep -qx "org.newer 9" "$FAKE_PHONE/packages"
@@ -152,6 +180,7 @@ for abi in arm64-v8a armeabi-v7a; do
   [ "$(installs)" = 0 ]
 done
 out=$(set_up arm64-v8a "github:o/r#*-arm64.apk")
+has_line "$out" "install org.app 7"
 picks app-arm64.apk
 out=$(set_up armeabi-v7a "github:o/r#*-arm[0-9]2.apk")
 picks app-arm32.apk

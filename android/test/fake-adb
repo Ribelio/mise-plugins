@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 # A phone kept in $FAKE_PHONE: `packages` holds "pkg versionCode installer" lines, `calls.log` every
-# install, `abi` its CPU type.
+# install, `abi` its CPU type, `version.PKG` an app's version name. `unplugged`: adb finds no phone.
 set -u
 case "$*" in
+  get-state)
+    [ ! -f "$FAKE_PHONE/unplugged" ] || { echo "error: device 'fake' not found" >&2; exit 1; }
+    echo device
+    ;;
+  "shell dumpsys package "*)
+    [ ! -f "$FAKE_PHONE/version.$4" ] || printf '    versionName=%s\r\n' "$(cat "$FAKE_PHONE/version.$4")" 0.0-factory
+    ;;
   *getprop*) cat "$FAKE_PHONE/abi" ;;
   *"pm"*"list"*"packages"*"-i"*) awk '{print "package:" $1 "  installer=" ($3 ? $3 : "null")}' "$FAKE_PHONE/packages" ;;
   *"pm"*"list"*"packages"*) awk '{print "package:" $1 " versionCode:" $2}' "$FAKE_PHONE/packages" ;;

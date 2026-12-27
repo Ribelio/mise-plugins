@@ -24,6 +24,41 @@ die() {
 
 vendor=$(mise where http:nix-android) || die "http:nix-android is not installed; add it to [tools] in mise.toml (see README) and run 'mise install http:nix-android'"
 
+reach_phone() {
+  local out
+  out=$(adb get-state 2>&1 >/dev/null) && return
+  out=${out##*error: }
+  die "no answer from the phone: ${out%%$'\n'*}
+Is it plugged in with USB debugging on, or connected over wireless debugging? \`adb devices\` must list it as \"device\"; when it says \"unauthorized\", accept the prompt on the phone."
+}
+
+# Print PKG's name: the comment after its line in the loaded mise files, or PKG.
+label() {
+  local name
+  name=$(mise config ls --json | jq -r '.[].path' | xargs -d '\n' \
+    sed -nE "s/^[[:space:]]*\"android:${1//./\\.}\"[[:space:]]*=.*[\"}][[:space:]]*#[[:space:]]*(.*[^[:space:]])[[:space:]]*\$/\1/p")
+  name=${name%%$'\n'*}
+  echo "${name:-$1}"
+}
+
+# Print the change to PKG: `install NAME VERSION`, or `upgrade NAME OLD → NEW` when the phone HAS a
+# versionCode. An app that names no version shows its versionCode.
+describe() {
+  local pkg=$1 entry=$2 have=$3 name new code old
+  name=$(label "$pkg")
+  code=$(jq -r .versionCode <<<"$entry")
+  new=$(jq -r '.versionName // empty' <<<"$entry")
+  if [ -z "$have" ]; then
+    echo "install $name ${new:-build $code}"
+    return
+  fi
+  old=$(adb shell dumpsys package "$pkg" </dev/null | tr -d '\r' | awk '!n && sub(/^ *versionName=/, "") { print; n = 1 }')
+  if [ -z "$old" ] || [ -z "$new" ] || [ "$old" = "$new" ]; then
+    old="${old:+$old }build $have" new="${new:+$new }build $code"
+  fi
+  echo "upgrade $name $old → $new"
+}
+
 # Print the source that the loaded mise files, highest precedence first, declare for PKG.
 # mise passes none for an app named on the command line.
 declared() {
@@ -69,6 +104,7 @@ list() {
     [[ $entry =~ ^[A-Za-z0-9_.]+$ ]] || known+=("$entry")
   done
   resolve "${known[@]}" >/dev/null || exit 1
+  reach_phone
   adb shell pm list packages --show-versioncode --user 0 </dev/null | tr -d '\r'
 }
 
@@ -197,6 +233,7 @@ ensure() {
   entries=$(resolve "$@") || exit 1
   mapfile -t entries <<<"$entries"
   if [ -n "$update" ] && [ -z "$dry_run" ]; then
+    reach_phone
     lock "$(adb shell getprop ro.product.cpu.abi </dev/null | tr -d '\r')" "${entries[@]}" \
       || echo "android: continuing with the pins already in $ANDROID_APPS_LOCK" >&2
   fi
@@ -207,6 +244,7 @@ ensure() {
       || die "$pkg is not in $ANDROID_APPS_LOCK; apply with --update to pin it"
     have=$(sed -n "s/^package:${pkg//./\\.} versionCode:\([0-9]*\).*/\1/p" <<<"$installed")
     [ -z "$have" ] || [ "$have" -lt "$(jq .versionCode <<<"$entry")" ] || continue
+    describe "$pkg" "$entry" "$have"
     if [ -n "$dry_run" ]; then
       apk=/not-downloaded
     else
@@ -230,10 +268,12 @@ ensure() {
       inputMethod: {default: null, enabled: [], disabled: []}, locales: {}, permissions: {},
       roles: {}, settings: {global: {}, secure: {}, system: {}}, suspended: [], unsuspended: []}
   }' >"$manifest"
+  # Without the lines that `describe` printed already, and its hint to run a command of nix-android's.
+  local said='/^(install|upgrade)  |^installing .*[.]{3}$|^-- plan only/d'
   if [ -n "$dry_run" ]; then
-    "$vendor/engine/converge.sh" "$manifest" || [ $? -eq 3 ] # 3: changes pending
+    "$vendor/engine/converge.sh" "$manifest" | sed -E "$said" || [ $? -eq 3 ] # 3: changes pending
   else
-    "$vendor/engine/converge.sh" "$manifest" --apply
+    "$vendor/engine/converge.sh" "$manifest" --apply | sed -E "$said"
   fi
 }
 

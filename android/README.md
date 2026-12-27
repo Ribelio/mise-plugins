@@ -27,7 +27,7 @@ android = { url = "git::https://github.com/Ribelio/mise-plugins.git//android", v
 "android:com.example.ava" = "github:brownard/Ava"
 "android:de.thomaskuenneth.benice" = "gitea:codeberg.org/tkuenneth/benice"
 "android:org.fdroid.fdroid" = "fdroid"
-"android:org.localsend.localsend_app" = "github:localsend/localsend#*-arm64v8.apk"
+"android:org.localsend.localsend_app" = "github:localsend/localsend#*-arm64v8.apk"  # LocalSend
 ```
 
 ```sh
@@ -35,6 +35,9 @@ mise bootstrap packages apply --update   # pin every missing app at its newest r
 mise bootstrap packages apply            # install what is missing, at its pin
 mise bootstrap packages upgrade          # move the pins to the newest releases and install those
 ```
+
+Each change is one line, such as `upgrade LocalSend 1.19.0 → 1.19.1`. The name is the comment after the
+app's line in `mise.toml`, or its package id without one.
 
 `upgrade` covers every manager in the config, the computer's own packages too. Add `-m android` for the
 phone's apps only, or name one app: `mise bootstrap packages upgrade android:org.fdroid.fdroid`. An app

@@ -291,16 +291,18 @@ local function fetch(name, entry)
         end
         local part = path .. ".part"
         for _, url in ipairs(urls) do
-            local ok, err = pcall(http.download_file, { url = url }, part)
             if not url:find("^https://") then
                 log.warn(url .. " is not an https address")
-            elseif not ok then
-                log.warn(command.reason(err))
-            elseif not verified(part) then
-                log.warn(url .. " does not match its locked sha256")
             else
-                assert(os.rename(part, path))
-                break
+                local ok, err = pcall(http.download_file, { url = url }, part)
+                if not ok then
+                    log.warn(command.reason(err))
+                elseif not verified(part) then
+                    log.warn(url .. " does not match its locked sha256")
+                else
+                    assert(os.rename(part, path))
+                    break
+                end
             end
         end
         os.remove(part)

@@ -24,7 +24,7 @@ while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done
 cat "$FAKE_WEB/${url##*/}" >"$out"
 CURL
 chmod +x "$root/bin/curl"
-python3 -u -m http.server 0 --bind 127.0.0.1 --directory "$FAKE_WEB" >"$root/server" 2>/dev/null &
+python3 -u -m http.server 0 --bind 127.0.0.1 --directory "$FAKE_WEB" >"$root/server" 2>"$root/requests" &
 web=$!
 until port=$(grep -oE 'port [0-9]+' "$root/server"); do sleep 0.05; done
 export PATH=$root/bin:$PATH
@@ -167,6 +167,16 @@ rm -rf "$XDG_CACHE_HOME"
 echo "org.missing 666" >"$FAKE_WEB/org.missing-5.apk"
 if out=$(mise bootstrap packages apply 2>&1); then false; fi
 has "$out" "does not match its locked sha256"
+[ "$(installs)" = 0 ]
+asked=$(grep -c 'org.missing-5' "$root/requests")
+[ "$asked" -gt 0 ]
+
+# an address that is not https is never asked for, even when it holds the locked file.
+entry org.missing 5 | jq --arg web "http://127.0.0.1:${port#port }" '.[].url = "\($web)/org.missing-5.apk"' | lock
+if out=$(mise bootstrap packages apply android:org.missing 2>&1); then false; fi
+has "$out" "is not an https address"
+has "$out" "could not download org.missing"
+[ "$(grep -c 'org.missing-5' "$root/requests")" = "$asked" ]
 [ "$(installs)" = 0 ]
 
 # an app without a pin is refused, by name.

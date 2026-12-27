@@ -8,7 +8,7 @@ about: "mise settings plugin: a phone's Android settings over adb, from [bootstr
 
 README.md is the reference. The hooks only pass data to `bin/config.sh`; everything that parses or
 changes the phone is nix-android's, downloaded by mise as a tool. The one exception is the
-`private-space` table, which `config.sh` writes itself, because nix-android reaches only the main user.
+`private-space-off` table, which `config.sh` writes itself, because nix-android reaches only the main user.
 
 - To update nix-android, change the version and checksum in the root `mise.toml` and both
   READMEs, then run both suites.

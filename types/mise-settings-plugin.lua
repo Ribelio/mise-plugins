@@ -6,6 +6,7 @@
 
 ---@class SettingsReadCtx
 ---@field keys string[] Dotted keys mise asks about
+---@field declared table<string, SettingValue> The value the config declares for each of those keys (mise 2026.12.19)
 
 ---@class SettingsReadResult
 ---@field values table<string, SettingValue> Current value of each known key; leave a key out when it is unset

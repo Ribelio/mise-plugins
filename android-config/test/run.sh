@@ -37,8 +37,8 @@ config <<'TOML'
 global.animator_duration_scale = 0.5
 global.private_dns_specifier = "it's a \"$HOME\" name"
 secure.already = 1
-[bootstrap.settings.android-config.permissions]
-"org.app/android.permission.CAMERA" = true
+[bootstrap.settings.android-config.permissions.CAMERA]
+"The App 2.0" = "org.app"
 TOML
 out=$(mise bootstrap settings apply --dry-run android-config 2>&1)
 [ "$(writes)" = 0 ]
@@ -51,59 +51,53 @@ out=$(apply)
 [ "$(writes)" = 3 ]
 out=$(mise bootstrap settings status --missing android-config 2>&1)
 
+# `off` switches off what is on, and counts an app the phone lacks as off. A name that continues
+# another's keeps both entries.
 config <<'TOML'
-[bootstrap.settings.android-config.permissions]
-"org.app/android.permission.CAMERA" = false
-TOML
-out=$(apply)
-grep -q '^pm revoke ' "$FAKE_PHONE/calls.log"
-
-# enabled = false switches off what is on, and counts an app the phone lacks as off. An app whose name
-# continues another's keeps both entries.
-config <<'TOML'
-[bootstrap.settings.android-config.apps]
-"org.unwanted/enabled" = false
-"org.already.off/enabled" = false
-"org.absent/enabled" = false
-"org.wanted/enabled" = true
-"org.wanted.overlay/enabled" = true
+[bootstrap.settings.android-config.off]
+Unwanted = "org.unwanted"
+"Off already" = "org.already.off"
+Absent = "org.absent"
+[bootstrap.settings.android-config.keep-on]
+Wanted = "org.wanted"
+"Wanted.overlay" = "org.wanted.overlay"
 TOML
 out=$(apply)
 [ "$(cat "$FAKE_PHONE/calls.log")" = "pm disable-user --user 0 org.unwanted" ]
 out=$(mise bootstrap settings status --missing android-config 2>&1)
-[ "$(grep -c '^android-config  apps\.' <<<"$out")" = 5 ]
+[ "$(grep -cE '^android-config  (off|keep-on)\.' <<<"$out")" = 5 ]
 out=$(apply)
 [ "$(writes)" = 1 ]
 
 # an app that must stay on and is not stops the run before anything is written.
 for lost in org.already.off org.absent; do
   config <<TOML
-[bootstrap.settings.android-config.apps]
-"org.app/enabled" = false
-"$lost/enabled" = true
+[bootstrap.settings.android-config.off]
+App = "org.app"
+[bootstrap.settings.android-config.keep-on]
+Lost = "$lost"
 TOML
   if out=$(mise bootstrap settings status --missing android-config 2>&1); then false; fi
   if out=$(apply); then false; fi
-  has "$out" "$lost must stay on"
+  has "$out" "Lost ($lost) must stay on"
   [ "$(writes)" = 0 ]
 done
 
 # the private space has its own table; without one, nothing is on in it.
 private() {
   config <<TOML
-[bootstrap.settings.android-config.apps]
-"org.unwanted/enabled" = false
-[bootstrap.settings.android-config.private-space]
+[bootstrap.settings.android-config.off]
+Unwanted = "org.unwanted"
+[bootstrap.settings.android-config.private-space-off]
 $1
 TOML
 }
-private '"org.unwanted/enabled" = false'
+private 'Unwanted = "org.unwanted"'
 out=$(mise bootstrap settings status --missing android-config 2>&1)
 printf '%s\n' org.app org.unwanted org.second >"$FAKE_PHONE/apps.10"
 echo org.already.off >"$FAKE_PHONE/off.10"
-private '"org.unwanted/enabled" = false
-"org.absent/enabled" = false
-"org.app/enabled" = true'
+private 'Unwanted = "org.unwanted"
+Absent = "org.absent"'
 if out=$(mise bootstrap settings status --missing android-config 2>&1); then false; fi
 out=$(apply)
 [ "$(cat "$FAKE_PHONE/calls.log")" = "pm disable-user --user 10 org.unwanted" ] # the main user's is off already
@@ -111,11 +105,11 @@ out=$(mise bootstrap settings status --missing android-config 2>&1)
 out=$(apply)
 [ "$(writes)" = 1 ]
 
-# must stay on, or in use: refused before anything is written, in either profile.
+# in use: refused before anything is written, in either profile.
 echo org.app >"$FAKE_PHONE/role.10.HOME"
 echo org.second/.Keyboard >"$FAKE_PHONE/ime.10"
-for refused in 'org.gone/enabled" = true|must stay on' 'org.app/enabled" = false|home app' 'org.second/enabled" = false|keyboard'; do
-  private "\"${refused%|*}"
+for refused in 'org.app|home app' 'org.second|keyboard'; do
+  private "Used = \"${refused%|*}\""
   echo 'settings.global.other = 1' | sed 's/^settings/[bootstrap.settings.android-config.settings]\n&/; s/settings\.global/global/' >>mise.toml
   if out=$(apply); then false; fi
   has "$out" "${refused#*|}"
@@ -124,8 +118,8 @@ done
 rm "$FAKE_PHONE/role.10.HOME" "$FAKE_PHONE/ime.10"
 echo org.wanted >"$FAKE_PHONE/role.0.DIALER"
 config <<'TOML'
-[bootstrap.settings.android-config.apps]
-"org.wanted/enabled" = false
+[bootstrap.settings.android-config.off]
+Wanted = "org.wanted"
 TOML
 if out=$(apply); then false; fi
 has "$out" "dialer app"
@@ -134,8 +128,8 @@ rm "$FAKE_PHONE/role.0.DIALER"
 
 # when Android refuses one app, the others still go off and the run fails with its words.
 echo org.app >"$FAKE_PHONE/refuse"
-private '"org.app/enabled" = false
-"org.second/enabled" = false'
+private 'App = "org.app"
+Second = "org.second"'
 if out=$(apply); then false; fi
 has "$out" "Cannot disable a protected package"
 [ "$(cat "$FAKE_PHONE/calls.log")" = "pm disable-user --user 10 org.second" ]
@@ -155,12 +149,26 @@ global.quoted = "1"
 TOML
 if out=$(apply); then false; fi
 has "$out" "without quotes"
-config <<'TOML'
-[bootstrap.settings.android-config]
-drak_mode = true
+for value in false '"Gmail"' '""'; do
+  config <<TOML
+[bootstrap.settings.android-config.off]
+Unwanted = "org.app"
+Mistake = $value
 TOML
-if out=$(apply); then false; fi
-has "$out" "unknown key"
-[ "$(writes)" = 0 ]
+  if out=$(mise bootstrap settings status android-config 2>&1); then false; fi
+  has "$out" "off.Mistake must be a package"
+  if out=$(apply); then false; fi
+  has "$out" "off.Mistake must be a package"
+  [ "$(writes)" = 0 ]
+done
+for unknown in 'drak_mode = true' 'apps."org.app/enabled" = false'; do
+  config <<TOML
+[bootstrap.settings.android-config]
+$unknown
+TOML
+  if out=$(apply); then false; fi
+  has "$out" "unknown key"
+  [ "$(writes)" = 0 ]
+done
 
 echo "android-config: all passed"

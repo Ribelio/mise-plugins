@@ -21,21 +21,23 @@ experimental = true
 ANDROID_SERIAL = "emulator-5554"
 
 [bootstrap.plugins]
-android-config = "git::https://github.com/Ribelio/mise-plugins.git//android-config?ref=android-config-v0.1.0"
+android-config = { url = "git::https://github.com/Ribelio/mise-plugins.git//android-config", version = "0.1", version_prefix = "android-config-v" }
 
 [bootstrap.settings.android-config.settings]
 global.animator_duration_scale = 0.5
 secure.lock_screen_show_silent_notifications = 1
 
-[bootstrap.settings.android-config.permissions]
-"com.example.app/android.permission.CAMERA" = false
+[bootstrap.settings.android-config.permissions.CAMERA]
+"Example app" = "com.example.app"
 
-[bootstrap.settings.android-config.apps]
-"com.android.chrome/enabled" = false       # switched off
-"com.google.android.euicc/enabled" = true  # must stay on
+[bootstrap.settings.android-config.off]
+Chrome = "com.android.chrome"
 
-[bootstrap.settings.android-config.private-space]
-"com.google.android.gm/enabled" = false    # switched off in the private space only
+[bootstrap.settings.android-config.keep-on]
+"eSIM manager" = "com.google.android.euicc"
+
+[bootstrap.settings.android-config.private-space-off]
+Gmail = "com.google.android.gm"
 ```
 
 ```sh
@@ -50,15 +52,19 @@ mise bootstrap settings apply android-config
 | --- | --- |
 | `settings.global.<name>`, `settings.secure.<name>`, `settings.system.<name>` | What `adb shell settings` stores. Numbers unquoted, `1`/`0` rather than `true`/`false` |
 | `roles.browser`, `roles.sms`, `roles.dialer`, `roles.home` | The default app's package |
-| `permissions."<package>/<permission>"` | `true` grants, `false` revokes |
-| `apps."<package>/enabled"` | `false` switches the app off for the main user, as Settings' Disable does; an app that is not installed counts as off. `true` says it must stay on |
-| `private-space."<package>/enabled"` | The same for the private space's own copy of the app, whether the space is locked or not. On a phone without one, every app counts as off there |
+| `permissions.<PERMISSION>.<name>` | The package that gets `android.permission.<PERMISSION>` |
+| `off.<name>` | The package of an app to switch off for the main user, as Settings' Disable does; an app that is not installed counts as off |
+| `keep-on.<name>` | The package of an app that must stay on |
+| `private-space-off.<name>` | Like `off`, for the private space's own copy of the app, whether the space is locked or not. On a phone without one, every app counts as off there |
+
+`<name>` is yours to choose; only the package reaches the phone. Taking a line out changes nothing on the
+phone: the app stays off, or keeps its permission.
 
 nix-android can switch an app off, not on. When an app that must stay on turns out to be off or gone,
 `status` reports it and `apply` stops before it writes anything. It also stops when an app to switch off is
 that profile's home, phone, SMS or keyboard app, which Android itself would allow.
 
-To switch an app back on, change its line and run `adb shell pm enable --user USER PACKAGE`. The main user is
+To switch an app back on, take its line out and run `adb shell pm enable --user USER PACKAGE`. The main user is
 0; `adb shell cmd user list -v` shows the private space's.
 
 Android accepts any settings name, also one it never reads, and some it writes back itself. mise reads

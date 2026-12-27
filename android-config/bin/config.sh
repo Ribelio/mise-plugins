@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # What the settings hooks run.
 #
-#   config.sh read   $KEYS, one per line        → {"key": current value}; an unset key is left out
+#   config.sh read   $KEYS, one per line, and $DECLARED, {"key": declared value}
+#                                               → {"key": current value}; an unset key is left out
 #   config.sh write  $CHANGES, [{key, to}, …]   → applied by nix-android's engine
 #
+# An app's key ends in a name the user picked and its value is the package. When the app is as its
+# table says, `read` returns that package, so mise sees no change.
 # Parsing and writing are nix-android's (unmodified, a mise tool); this maps mise's keys to them.
 # Only the private space is written here: nix-android reaches the main user alone.
 set -euo pipefail
@@ -26,17 +29,17 @@ sh_() {
   adb shell "$remote" </dev/null | tr -d '\r'
 }
 
-put() { jq -cn --arg k "$1" --argjson v "$2" '{($k): $v}'; }
 put_text() { jq -cn --arg k "$1" --arg v "$2" '{($k): $v}'; }
-# put_member KEY LINE TEXT: true when TEXT has exactly LINE.
-put_member() { if grep -Fqx -- "$2" <<<"$3"; then put "$1" true; else put "$1" false; fi; }
 
-# Apps a user has and can run. No list is a failed read, not a phone with every app off.
+# is_on USER PACKAGE: the user has the app and can run it. No list is a failed read, not a phone with
+# every app off.
 declare -A enabled=()
-load_enabled() {
-  [ -z "${enabled[$1]:-}" ] || return 0
-  enabled[$1]=$(sh_ pm list packages -e --user "$1")
-  [ -n "${enabled[$1]}" ] || die "cannot read which apps are enabled"
+is_on() {
+  if [ -z "${enabled[$1]:-}" ]; then
+    enabled[$1]=$(sh_ pm list packages -e --user "$1") || enabled[$1]=
+    [ -n "${enabled[$1]}" ] || die "cannot read which apps are enabled"
+  fi
+  grep -Fqx -- "package:$2" <<<"${enabled[$1]}"
 }
 
 # The private space's user id, or nothing on a phone without one. Its name can be changed, its type not.
@@ -61,9 +64,9 @@ refuse_in_use() {
 declare -A dumps=()
 load_dump() { [ -n "${dumps[$1]+x}" ] || dumps[$1]=$(sh_ dumpsys package "$1"); }
 
+# read_key KEY [PACKAGE]
 read_key() {
-  local key=$1 family=${1%%.*} rest=${1#*.} pkg item out
-  pkg=${rest%%/*} item=${rest#*/}
+  local key=$1 pkg=${2:-} rest=${1#*.} out
   case $key in
     settings.global.?* | settings.secure.?* | settings.system.?*)
       out=$(sh_ settings get --user 0 "${rest%%.*}" "${rest#*.}")
@@ -75,37 +78,42 @@ read_key() {
       out=$(sh_ cmd role get-role-holders --user 0 "android.app.role.${rest^^}")
       [ -z "$out" ] || put_text "$key" "$out"
       ;;
-    permissions.?*/?*)
+    permissions.?*.?*)
       load_dump "$pkg"
       out=$({ permission_user_block 0 || true; } <<<"${dumps[$pkg]}")
       out+=$'\n'$(install_permission_block <<<"${dumps[$pkg]}")
-      out=$(grep -F -m1 "  $item: granted=" <<<"$out" || true)
+      out=$(grep -F -m1 "  android.permission.${rest%%.*}: granted=" <<<"$out" || true)
       case $out in
-        *granted=true*) put "$key" true ;;
-        *granted=false*) put "$key" false ;;
+        *granted=true*) put_text "$key" "$pkg" ;;
+        *granted=false*) put_text "$key" "not granted" ;;
       esac
       ;;
-    apps.?*/enabled)
-      load_enabled 0
-      put_member "$key" "package:$pkg" "${enabled[0]}"
+    off.?*)
+      if is_on 0 "$pkg"; then put_text "$key" on; else put_text "$key" "$pkg"; fi
       ;;
-    private-space.?*/enabled)
+    keep-on.?*)
+      if is_on 0 "$pkg"; then put_text "$key" "$pkg"; else put_text "$key" off; fi
+      ;;
+    private-space-off.?*)
       [ -n "${private+x}" ] || private=$(private_user)
-      if [ -n "$private" ]; then
-        load_enabled "$private"
-        put_member "$key" "package:$pkg" "${enabled[$private]}"
-      else
-        put "$key" false # no private space, so nothing is on in it
-      fi
+      # no private space, so nothing is on in it
+      if [ -n "$private" ] && is_on "$private" "$pkg"; then put_text "$key" on; else put_text "$key" "$pkg"; fi
       ;;
-    *) die "unknown key $family${rest:+ ($key)}; the README lists them" ;;
+    *) die "unknown key $key; the README lists them" ;;
   esac
 }
 
 read_keys() {
-  local key
+  local entries key pkg
+  # Each key, and for an app's the package it declares.
+  entries=$(jq -r --arg keys "$KEYS" '. as $declared | $keys / "\n" | .[]
+    | if test("^(off|keep-on|private-space-off|permissions[.][^.]+)[.].") then
+        . as $key | $declared[$key]
+        | if type == "string" and test("^[A-Za-z0-9_]+([.][A-Za-z0-9_]+)+$") then "\($key)\t\(.)"
+          else error("\($key) must be a package, such as \"com.google.android.gm\"") end
+      else . end' <<<"$DECLARED")
   adb get-state >/dev/null # an unreachable phone is an error, not a phone with nothing set
-  while read -r key; do read_key "$key"; done <<<"$KEYS" | jq -s 'add // {}'
+  while IFS=$'\t' read -r key pkg; do read_key "$key" "$pkg"; done <<<"$entries" | jq -s 'add // {}'
 }
 
 write_changes() {
@@ -117,14 +125,14 @@ write_changes() {
   jq --arg abi "$abi" -f "$root/bin/manifest.jq" <<<"$CHANGES" >"$manifest"
   # Every refusal comes before the first write.
   mapfile -t main < <(jq -r '.android.disabled[]' "$manifest")
-  mapfile -t private < <(jq -r '.[] | .key | select(startswith("private-space.")) | ltrimstr("private-space.") | split("/")[0]' <<<"$CHANGES")
+  mapfile -t private < <(jq -r '.[] | select(.key | startswith("private-space-off.")) | .to' <<<"$CHANGES")
   for pkg in "${main[@]}"; do refuse_in_use 0 "$pkg"; done
   if [ "${#private[@]}" -gt 0 ]; then
     user=$(private_user)
     [ -n "$user" ] || die "this phone has no private space"
     for pkg in "${private[@]}"; do refuse_in_use "$user" "$pkg"; done
   fi
-  if jq -e 'any(.[]; .key | startswith("private-space.") | not)' <<<"$CHANGES" >/dev/null; then
+  if jq -e 'any(.[]; .key | startswith("private-space-off.") | not)' <<<"$CHANGES" >/dev/null; then
     "$engine/converge.sh" "$manifest" --apply
   fi
   for pkg in "${private[@]}"; do

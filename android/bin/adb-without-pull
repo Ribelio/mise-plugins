@@ -1,0 +1,6 @@
+#!/bin/sh
+# adb for nix-android's installer. Before an upgrade it copies the whole old app off the phone to compare
+# signing keys, which lib/signers.lua has done from a few kilobytes. It carries on when that copy fails.
+# Called as: adb -s SERIAL COMMAND…
+[ "$3" != pull ] || exit 1
+exec adb "$@"

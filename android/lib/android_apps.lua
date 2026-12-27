@@ -361,24 +361,26 @@ end
 ---Say so when Android will refuse an upgrade, because its pin is signed with another key.
 ---@param name string
 ---@param entry table Its pin
+---@return boolean allowed
 local function check_signer(name, entry)
     local pinned = type(entry.signerSha256) == "table" and entry.signerSha256 or {}
     if #pinned == 0 then
-        return
+        return true
     end
     local installed = signers.of(name)
     if next(installed) == nil then
         print("  its signing key on the phone could not be read, so Android may refuse this upgrade")
-        return
+        return true
     end
     for _, sha in ipairs(pinned) do
         if installed[sha:lower()] then
-            return
+            return true
         end
     end
     print(
         "  Android will refuse this: the copy on the phone has another signing key. Uninstalling it first would delete its data"
     )
+    return false
 end
 
 ---Bring each app up to its locked version; one already there or newer is left alone.
@@ -400,6 +402,7 @@ function M.ensure(ctx, update)
     local codes = M.installed(ctx.packages)
     local manifest = phone.manifest(lock.abi)
     local installer = os.getenv("ANDROID_INSTALLER")
+    local refused = {}
     for _, app in ipairs(apps) do
         local entry = lock.packages[app.name]
         if not entry then
@@ -408,26 +411,36 @@ function M.ensure(ctx, update)
         local have = codes[app.name]
         if not have or have < entry.versionCode then
             print(describe(app.name, entry, have))
-            if not ctx.dry_run then
+            if have and not check_signer(app.name, entry) then
+                table.insert(refused, app.name)
+            elseif not ctx.dry_run then
                 table.insert(manifest.apps.managed, {
                     package = app.name,
                     versionCode = entry.versionCode,
                     apk = fetch(app.name, entry),
                     installer = installer and installer ~= "" and installer or phone.null,
                 })
-            elseif have then
-                check_signer(app.name, entry)
             end
         end
     end
-    if #manifest.apps.managed == 0 then
-        return
-    end
-    for line in phone.converge(manifest):gmatch("[^\n]+") do
-        -- `describe` said these already.
-        if not (line:find("^install  ") or line:find("^upgrade  ") or line:find("^installing .*%.%.%.$")) then
-            print(line)
+    if #manifest.apps.managed > 0 then
+        local out = phone.converge(manifest, RUNTIME.pluginDirPath .. "/bin/adb-without-pull")
+        for line in out:gmatch("[^\n]+") do
+            -- `describe` said the first three already; the last guesses at the key `check_signer` compared.
+            if
+                not (
+                    line:find("^install  ")
+                    or line:find("^upgrade  ")
+                    or line:find("^installing .*%.%.%.$")
+                    or line:find("^note: .* upgrade will likely fail: ")
+                )
+            then
+                print(line)
+            end
         end
+    end
+    if #refused > 0 and not ctx.dry_run then
+        phone.fail("not upgraded, signed with another key than the copy on the phone: " .. table.concat(refused, ", "))
     end
 end
 

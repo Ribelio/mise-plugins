@@ -7,7 +7,8 @@ about: "mise package manager plugin: a phone's apps over adb, from a lock file"
 # mise-android
 
 README.md is the reference. `lib/android_apps.lua` pins and installs, `lib/glob.lua` is bash's file
-patterns, `lib/signers.lua` reads signing keys. Changing the phone and writing pins is nix-android's,
+patterns, `lib/signers.lua` reads signing keys, and `bin/adb-without-pull`
+keeps nix-android from copying whole apps to do the same. Changing the phone and writing pins is nix-android's,
 downloaded by mise as a tool. `lib/command.lua` and `lib/phone.lua` are links to the repository's `lib/`.
 
 - To update nix-android, change the version and checksum in the root `mise.toml` and both

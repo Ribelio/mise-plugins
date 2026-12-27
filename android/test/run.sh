@@ -132,6 +132,16 @@ for unreadable in '' 'not an APK at all, but longer than one'; do
   echo "$unreadable" >"$FAKE_PHONE/apk.org.older"
   says "  its signing key on the phone could not be read, so Android may refuse this upgrade"
 done
+# an upgrade skips an app with another key, brings the others up, and fails by name.
+signed_apk $((0x7109871a)) "the key" >"$FAKE_PHONE/apk.org.older"
+pinned_key "another key"
+sed -i 's/^org.missing .*/org.missing 4/' "$FAKE_PHONE/packages"
+if out=$(mise bootstrap packages upgrade 2>&1); then false; fi
+has "$out" "not upgraded, signed with another key than the copy on the phone: org.older"
+grep -qx "org.older 1" "$FAKE_PHONE/packages"
+grep -qx "org.missing 5 org.updater" "$FAKE_PHONE/packages"
+[ "$(installs)" = 1 ]
+reset
 rm "$FAKE_PHONE/apk.org.older"
 says "  its signing key on the phone could not be read, so Android may refuse this upgrade"
 [ ! -e "$FAKE_PHONE/pulls.log" ]
@@ -152,6 +162,8 @@ rm "$FAKE_PHONE/unplugged"
 reset
 out=$(mise bootstrap packages upgrade 2>&1)
 has_line "$out" "upgrade Older App 1.9 → 1.10"
+[[ $out != *"will likely fail"* ]]
+[ ! -e "$FAKE_PHONE/pulls.log" ]
 [ "$(installs)" = 1 ]
 grep -qx "org.older 5 org.updater" "$FAKE_PHONE/packages"
 grep -qx "org.newer 9" "$FAKE_PHONE/packages"

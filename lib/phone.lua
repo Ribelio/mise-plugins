@@ -82,14 +82,18 @@ end
 
 ---Make the phone match a manifest.
 ---@param manifest table
+---@param adb? string Program it uses as adb
 ---@return string output What nix-android printed
-function M.converge(manifest)
+function M.converge(manifest, adb)
     local engine = M.nix_android() .. "/engine/converge.sh"
     local path = os.tmpname()
     local file = assert(io.open(path, "w"))
     file:write(json.encode(manifest))
     file:close()
-    local ok, out = command.try('"$ENGINE" "$MANIFEST" --apply', { ENGINE = engine, MANIFEST = path })
+    local ok, out = command.try(
+        '"$ENGINE" "$MANIFEST" --apply',
+        { ENGINE = engine, MANIFEST = path, NIX_ANDROID_ADB = adb or "adb" }
+    )
     os.remove(path)
     if not ok then
         M.fail(out)

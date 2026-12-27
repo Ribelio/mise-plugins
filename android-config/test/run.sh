@@ -83,6 +83,18 @@ TOML
   [ "$(writes)" = 0 ]
 done
 
+# an app in both tables is refused, not switched off.
+config <<'TOML'
+[bootstrap.settings.android-config.off]
+App = "org.app"
+[bootstrap.settings.android-config.keep-on]
+"Same app" = "org.app"
+TOML
+if out=$(mise bootstrap settings status android-config 2>&1); then false; fi
+if out=$(apply); then false; fi
+has "$out" "off.App and keep-on.Same app are the same app, org.app"
+[ "$(writes)" = 0 ]
+
 # the private space has its own table; without one, nothing is on in it.
 private() {
   config <<TOML

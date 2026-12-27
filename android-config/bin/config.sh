@@ -106,7 +106,11 @@ read_key() {
 read_keys() {
   local entries key pkg
   # Each key, and for an app's the package it declares.
-  entries=$(jq -r --arg keys "$KEYS" '. as $declared | $keys / "\n" | .[]
+  entries=$(jq -r --arg keys "$KEYS" '. as $declared | $keys / "\n"
+    | (map(select(startswith("off."))) | map({($declared[.] | tostring): .}) | add) as $off
+    | (.[] | select(startswith("keep-on.")) | . as $key | $off[$declared[$key] | tostring] // empty
+        | error("\(.) and \($key) are the same app, \($declared[$key]); keep one")),
+      .[]
     | if test("^(off|keep-on|private-space-off|permissions[.][^.]+)[.].") then
         . as $key | $declared[$key]
         | if type == "string" and test("^[A-Za-z0-9_]+([.][A-Za-z0-9_]+)+$") then "\($key)\t\(.)"

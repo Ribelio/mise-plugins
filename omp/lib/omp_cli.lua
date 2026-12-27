@@ -1,6 +1,6 @@
 -- Runs omp. Every command starts in $HOME so a project's .omp layer is never read
 -- or written, and passes names through the environment, never the command line.
-local cmd = require("cmd")
+local runner = require("command")
 local parse = require("omp_parse")
 
 local M = {}
@@ -11,11 +11,7 @@ local M = {}
 ---@param timeout number Seconds
 ---@return string
 local function run(label, command, env, timeout)
-    local ok, out = pcall(cmd.exec, command, { cwd = os.getenv("HOME"), env = env, timeout = timeout })
-    if not ok then
-        error("`" .. label .. "` failed: " .. tostring(out), 0)
-    end
-    return out
+    return runner.run("`" .. label .. "`", command, { cwd = os.getenv("HOME"), env = env, timeout = timeout })
 end
 
 ---@return table<string, string>

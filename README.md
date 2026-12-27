@@ -41,7 +41,8 @@ mise plugins install package:sablier 'git::https://github.com/Ribelio/mise-plugi
 This is a mise monorepo: the root `mise.toml` pins `lua-language-server`, `stylua` and `selene`
 and defines the `test` task template every plugin extends; `mise.lock` is the one lockfile.
 `types/` describes mise's Lua API to the editor and `lua-language-server`, for every plugin.
-Nothing loads it at run time.
+Nothing loads it at run time. `lib/` holds the Lua that several plugins share, linked into each one's own
+`lib/`: mise clones the whole repository for a plugin, so the links hold in an install.
 
 ```sh
 mise run check              # hk (LuaLS, selene, stylua per plugin), then every plugin's suite

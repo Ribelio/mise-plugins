@@ -1,9 +1,9 @@
 -- Runs docker. A container belongs to Sablier group <g> when it carries both labels
 -- sablier.enable=true and sablier.group=<g> (https://sablierapp.dev). Names travel through
 -- the environment, never spliced into the command line.
-local cmd = require("cmd")
 local file = require("file")
 local json = require("json")
+local runner = require("command")
 
 local M = {}
 
@@ -12,11 +12,7 @@ local M = {}
 ---@param opts CmdExecOpts
 ---@return string
 local function run(label, command, opts)
-    local ok, out = pcall(cmd.exec, command, opts)
-    if not ok then
-        error("`" .. label .. "` failed: " .. tostring(out), 0)
-    end
-    return out
+    return runner.run("`" .. label .. "`", command, opts)
 end
 
 ---@param dir string

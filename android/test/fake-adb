@@ -8,7 +8,8 @@ case "$*" in
     echo device
     ;;
   "shell dumpsys package "*)
-    [ ! -f "$FAKE_PHONE/version.$4" ] || printf '    versionName=%s\r\n' "$(cat "$FAKE_PHONE/version.$4")" 0.0-factory
+    pkg=${2##* }
+    [ ! -f "$FAKE_PHONE/version.$pkg" ] || printf '    versionName=%s\r\n' "$(cat "$FAKE_PHONE/version.$pkg")" 0.0-factory
     ;;
   "shell f=\$(pm path "*) # runs the script itself, on the APK file `apk.PKG`
     pm() { [ ! -f "$FAKE_PHONE/apk.$4" ] || echo "package:$FAKE_PHONE/apk.$4"; }

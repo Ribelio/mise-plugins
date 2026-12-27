@@ -211,6 +211,7 @@ local file = {}
 ---@class CmdExecOpts
 ---@field cwd? string Working directory
 ---@field env? table<string, string> Environment variables
+---@field shell? string[] Program that gets the command as its last argument, in place of `sh -c` (mise 2026.12.20)
 ---@field timeout? number Timeout in seconds (mise 2026.12.6 docs; the upstream template said milliseconds)
 
 ---@class cmd

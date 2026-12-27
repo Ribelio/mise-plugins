@@ -1,5 +1,5 @@
-local cmd = require("cmd")
 local json = require("json")
+local runner = require("command")
 
 ---Shared code of the omp-config hooks: read and write omp settings through the `omp config` CLI.
 ---@class OmpConfig
@@ -14,11 +14,8 @@ local TIMEOUT = 30
 ---@param env? table<string, string>
 ---@return string stdout
 local function run(label, command, env)
-    local ok, out = pcall(cmd.exec, command, { cwd = os.getenv("HOME"), env = env, timeout = TIMEOUT })
-    if not ok then
-        error("omp-config: `" .. label .. "` failed: " .. tostring(out), 0)
-    end
-    return out
+    local opts = { cwd = os.getenv("HOME"), env = env, timeout = TIMEOUT }
+    return runner.run("omp-config: `" .. label .. "`", command, opts)
 end
 
 ---@param value any

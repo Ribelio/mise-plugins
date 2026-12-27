@@ -83,10 +83,13 @@ The version, URL, SHA-256 and signing certificate. F-Droid apps are resolved thr
 Release apps never come from a prerelease. An APK signed with another key than the pinned one is
 refused. A pin is a minimum: a newer app on the phone stays.
 
-To pin without a phone attached: `bin/apps.sh lock arm64-v8a PACKAGE…` from the project's folder. Each
-package is pinned from the source `mise.toml` declares.
-Other sources (a direct URL, another F-Droid repository) are pinned with
-`$(mise where http:nix-android)/scripts/update-lock.sh`; its header lists the flags.
+To pin without a phone attached, or from another source (a direct URL, another F-Droid repository), run
+nix-android's own script from the project's folder; its header lists the flags:
+
+```sh
+$(mise where http:nix-android)/scripts/update-lock.sh --lock "$ANDROID_APPS_LOCK" --abi arm64-v8a \
+  --github org.localsend.localsend_app=localsend/localsend
+```
 
 Downloads stay in `~/.cache/mise-android`, so an app pinned and fetched once can be reinstalled after
 its release is gone.

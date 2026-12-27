@@ -10,16 +10,13 @@ function PLUGIN:PackageInstalled(ctx)
     if #ctx.packages == 0 then
         return { packages = results }
     end
-    local installed = {}
-    for name, code in apps.run({ "list" }, ctx.packages):gmatch("package:(%S+) versionCode:(%d+)") do
-        installed[name] = code
-    end
+    local installed = apps.installed(ctx.packages)
     for _, pkg in ipairs(ctx.packages) do
         local code = installed[pkg.name]
         table.insert(results, {
             name = pkg.name,
             state = code and "installed" or "missing",
-            version = code and (pkg.version or code),
+            version = code and (pkg.version or ("%d"):format(code)),
         })
     end
     return { packages = results }

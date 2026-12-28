@@ -1,5 +1,4 @@
 ---
-owner: dotfiles
 slug: mise-omp-config
 about: "mise settings plugin that applies omp (oh-my-pi) settings from [bootstrap.settings.omp-config]"
 ---

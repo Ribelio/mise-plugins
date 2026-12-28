@@ -1,5 +1,4 @@
 ---
-owner: dotfiles
 slug: mise-android
 about: "mise package manager plugin: a phone's apps over adb, from a lock file"
 ---

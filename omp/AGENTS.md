@@ -1,5 +1,4 @@
 ---
-owner: dotfiles
 slug: mise-omp
 about: "mise package manager plugin: declare omp marketplace plugins under [bootstrap.packages]"
 ---

@@ -1,5 +1,4 @@
 ---
-owner: dotfiles
 slug: mise-sablier
 about: "mise package manager plugin: declare Sablier groups (created, stopped containers) under [bootstrap.packages]"
 ---

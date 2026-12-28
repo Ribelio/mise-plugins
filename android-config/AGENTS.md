@@ -1,5 +1,4 @@
 ---
-owner: dotfiles
 slug: mise-android-config
 about: "mise settings plugin: a phone's Android settings over adb, from [bootstrap.settings.android-config]"
 ---

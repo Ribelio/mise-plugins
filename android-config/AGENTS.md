@@ -6,7 +6,8 @@ about: "mise settings plugin: a phone's Android settings over adb, from [bootstr
 # mise-android-config
 
 README.md is the reference. `lib/android_settings.lua` maps mise's keys to the phone. Reading permissions
-and changing the phone is nix-android's, downloaded by mise as a tool, except two tables:
+and changing the phone is nix-android's, downloaded by mise as a tool, except three tables:
+`roles`, because nix-android reads them with `cmd role get-role-holders`, which Android 12 lacks;
 `private-space-off`, because nix-android reaches only the main user, and `keep-on`, because it never
 switches an app on. `lib/command.lua` and `lib/phone.lua` are links to the repository's `lib/`.
 

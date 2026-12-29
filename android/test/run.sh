@@ -249,6 +249,14 @@ picks app-arm64.apk
 out=$(set_up armeabi-v7a "github:o/r#*-arm[0-9]2.apk")
 picks app-arm32.apk
 
+# a debug build is never picked by accident.
+release app-debug.apk app-release.apk
+if out=$(set_up arm64-v8a github:o/r); then false; fi
+has "$out" "include a debug build"
+[ "$(installs)" = 0 ]
+out=$(set_up arm64-v8a "github:o/r#app-release.apk")
+picks app-release.apk
+
 # a run of digits and dots picks the build that names no CPU.
 release app-v1.2.10-arm32.apk app-v1.2.10-arm64.apk app-v1.2.10.apk
 out=$(set_up arm64-v8a "github:o/r#app-v+([0-9.]).apk")

@@ -146,6 +146,40 @@ has "$out" "dialer app"
 [ "$(writes)" = 0 ]
 rm "$FAKE_PHONE/role.0.DIALER"
 
+# a role goes to its app once; when Android refuses, the run fails with its words.
+echo org.wanted >"$FAKE_PHONE/role.0.ASSISTANT"
+config <<'TOML'
+[bootstrap.settings.android-config.roles]
+home = "org.app"
+TOML
+out=$(apply)
+[ "$(cat "$FAKE_PHONE/calls.log")" = "cmd role add-role-holder --user 0 android.app.role.HOME org.app" ]
+out=$(mise bootstrap settings status --missing android-config 2>&1)
+out=$(apply)
+[ "$(writes)" = 1 ]
+echo org.wanted >"$FAKE_PHONE/refuse"
+config <<'TOML'
+[bootstrap.settings.android-config.roles]
+home = "org.wanted"
+TOML
+if out=$(apply); then false; fi
+has "$out" "Android refused to make org.wanted the home app"
+[ "$(writes)" = 0 ]
+rm "$FAKE_PHONE/refuse" "$FAKE_PHONE/role.0.ASSISTANT" "$FAKE_PHONE/role.0.HOME"
+
+# an app is exempted from battery limits once, and Android's own exemptions count.
+config <<'TOML'
+[bootstrap.settings.android-config.battery-unrestricted]
+"The App 2.0" = "org.app"
+System = "org.system"
+TOML
+if out=$(mise bootstrap settings status --missing android-config 2>&1); then false; fi
+out=$(apply)
+[ "$(cat "$FAKE_PHONE/calls.log")" = "cmd deviceidle whitelist +org.app" ]
+out=$(mise bootstrap settings status --missing android-config 2>&1)
+out=$(apply)
+[ "$(writes)" = 1 ]
+
 # when Android refuses one app, the others still go off and the run fails with its words.
 echo org.app >"$FAKE_PHONE/refuse"
 private 'App = "org.app"

@@ -60,8 +60,8 @@ phone's CPU, always with the declared package id. To choose yourself, end the va
 pattern for the file's name. It is a bash pattern: `*` stands for anything, `[0-9]` for one digit and
 `+([0-9.])` for a run of digits and dots, so `app-v+([0-9.]).apk` takes `app-v1.2.apk` and not
 `app-v1.2-arm64.apk`. It must match exactly one file, so an app with a CPU in its pattern is for
-phones of that CPU. A release that names a file `arm32` needs a pattern: nix-android would take that
-file for a universal build.
+phones of that CPU. A release with a file named `arm32` or `debug` needs a pattern: nix-android would take
+the first for a universal build, and could pick the second.
 
 mise shows the value where other managers show a version: `packages status` lists each app's source.
 Versions are in the lock file.

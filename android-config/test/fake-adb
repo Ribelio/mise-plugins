@@ -18,7 +18,25 @@ case "$*" in
     echo "0: id=0, name=Owner, type=full.SYSTEM, flags=ADMIN (running)"
     [ ! -f "$FAKE_PHONE/apps.10" ] || echo "1: id=10, name=Secret drawer, type=profile.PRIVATE, flags=PROFILE (parentId=0)"
     ;;
-  "cmd role get-role-holders "*) cat "$FAKE_PHONE/role.$5.${6##*.}" 2>/dev/null || true ;;
+  "dumpsys role")
+    printf '%s\n' "ROLE STATE (dumpsys role):" "{" "  user_states=["
+    for id in 0 10; do
+      printf '%s\n' "    {" "      user_id=$id" "      roles=["
+      for role in ASSISTANT HOME DIALER; do
+        printf '%s\n' "        {" "          name=android.app.role.$role"
+        [ ! -f "$FAKE_PHONE/role.$id.$role" ] || echo "          holders=$(cat "$FAKE_PHONE/role.$id.$role")"
+        echo "        }"
+      done
+      printf '%s\n' "      ]" "    }"
+    done
+    printf '%s\n' "  ]" "}"
+    ;;
+  "cmd role add-role-holder --user 0 "*)
+    if [ "$7" = "$(cat "$FAKE_PHONE/refuse" 2>/dev/null)" ]; then echo "Error: see logcat for details."; exit 255; fi
+    echo "$*" >>"$FAKE_PHONE/calls.log"; echo "$7" >"$FAKE_PHONE/role.0.${6##*.}"
+    ;;
+  "cmd deviceidle whitelist") printf '%s\n' "system-excidle,org.system,10001" "system,org.system,10001"; cat "$FAKE_PHONE/idle" 2>/dev/null || true ;;
+  "cmd deviceidle whitelist +"*) echo "$*" >>"$FAKE_PHONE/calls.log"; echo "user,${4#+},10002" >>"$FAKE_PHONE/idle" ;;
   "settings get --user "*" secure default_input_method") cat "$FAKE_PHONE/ime.$4" 2>/dev/null || echo null ;;
   getprop*) echo x86_64 ;;
   "settings get "*) if [ -f "$file" ]; then cat "$file"; else echo null; fi ;;

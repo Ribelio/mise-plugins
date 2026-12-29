@@ -1,7 +1,8 @@
 -- Maps mise's keys to the phone. An app's key ends in a name the user picked and its value is the
 -- package: when the app is as its table says, `read` returns that package, so mise sees no change.
--- Reading permissions and writing are nix-android's. Two things are written here: the private space,
--- as nix-android reaches the main user alone, and switching an app on, which it never does.
+-- Reading permissions and writing are nix-android's. Three things are written here: the private space,
+-- as nix-android reaches the main user alone; switching an app on, which it never does; and roles, which
+-- it reads with a command that Android 12 lacks.
 local command = require("command")
 local json = require("json")
 local phone = require("phone")
@@ -9,7 +10,8 @@ local phone = require("phone")
 local M = {}
 
 -- The tables whose values are packages.
-local APP_TABLES = { "^off%..", "^keep%-on%..", "^private%-space%-off%..", "^permissions%.[^.]+%.." }
+local APP_TABLES =
+    { "^off%..", "^keep%-on%..", "^private%-space%-off%..", "^battery%-unrestricted%..", "^permissions%.[^.]+%.." }
 
 ---@param key string
 ---@return boolean
@@ -74,6 +76,29 @@ local function private_user()
     end
 end
 
+---The app that holds each role, per user.
+---@return table<string, table<string, string>> holders By user id, then by role, such as "HOME"
+local function role_holders()
+    local holders, user, role = {}, nil, nil
+    for line in phone.shell("dumpsys role"):gmatch("[^\n]+") do
+        local id = line:match("^%s*user_id=(%d+)$")
+        local name = line:match("^%s*name=(%S+)$")
+        local holder = line:match("^%s*holders=(%S+)$")
+        if id then
+            user, role = id, nil
+            holders[user] = {}
+        elseif name then
+            role = name:match("^android%.app%.role%.(.+)$")
+        elseif holder and user and role then
+            holders[user][role] = holder
+        end
+    end
+    if not holders["0"] then
+        phone.fail("cannot read which apps hold the phone's roles")
+    end
+    return holders
+end
+
 ---@param text string As Android stores it
 ---@param declared SettingValue
 ---@return SettingValue value As the config writes it: true for 1, a number, or text
@@ -97,6 +122,7 @@ function M.read(keys, declared)
     phone.check()
     -- Read once per run; not kept longer, as mise reads again after writing.
     local enabled, permissions, private = {}, {}, nil
+    local roles, unrestricted
 
     ---Whether the user has the app and can run it.
     local function is_on(user, package)
@@ -142,10 +168,8 @@ install_permission_block <<<"$dump"]],
                 values[key] = setting_value(text, value)
             end
         elseif role == "browser" or role == "sms" or role == "dialer" or role == "home" then
-            local holder = phone.shell("cmd role get-role-holders --user 0 android.app.role." .. role:upper())
-            if holder ~= "" then
-                values[key] = holder
-            end
+            roles = roles or role_holders()
+            values[key] = roles["0"][role:upper()]
         elseif permission then
             local line = "  android.permission." .. permission .. ": granted="
             local _, stop = permission_lines(package):find(line, 1, true)
@@ -159,6 +183,10 @@ install_permission_block <<<"$dump"]],
             values[key] = is_on("0", package) and "on" or package
         elseif key:find("^keep%-on%..") then
             values[key] = is_on("0", package) and package or "off"
+        elseif key:find("^battery%-unrestricted%..") then
+            unrestricted = unrestricted or phone.shell("cmd deviceidle whitelist")
+            -- Any line counts, Android's own exemptions too, as it does for nix-android.
+            values[key] = unrestricted:find("," .. package .. ",", 1, true) and package or "restricted"
         elseif key:find("^private%-space%-off%..") then
             if private == nil then
                 private = private_user() or false
@@ -175,9 +203,14 @@ end
 ---Refuse to switch off what a user needs to stay usable; Android would let adb do it.
 ---@param user string
 ---@param package string
-local function refuse_in_use(user, package)
+---@param roles table<string, table<string, string>> From `role_holders`
+local function refuse_in_use(user, package, roles)
+    local held = roles[user]
+    if not held then
+        phone.fail("cannot read which apps hold the roles of user " .. user)
+    end
     for _, role in ipairs({ "HOME", "DIALER", "SMS" }) do
-        if phone.shell("cmd role get-role-holders --user " .. user .. " android.app.role." .. role) == package then
+        if held[role] == package then
             phone.fail(
                 ("%s is the %s app of user %s; choose another one before switching it off"):format(
                     package,
@@ -211,16 +244,16 @@ end
 function M.write(changes)
     local manifest = phone.manifest(phone.shell("getprop ro.product.cpu.abi"))
     local android = manifest.android
-    local keep, private, engine_needed = {}, {}, false
+    local keep, private, roles, engine_needed = {}, {}, {}, false
     for _, change in ipairs(changes) do
         local key, to = change.key, change.to
         local family, rest = key:match("^([^.]+)%.(.+)$")
-        engine_needed = engine_needed or (family ~= "keep-on" and family ~= "private-space-off")
+        engine_needed = engine_needed or (family ~= "keep-on" and family ~= "private-space-off" and family ~= "roles")
         if family == "settings" then
             local namespace, setting = rest:match("^([^.]+)%.(.+)$")
             android.settings[namespace][setting] = setting_text(key, to)
         elseif family == "roles" then
-            android.roles[rest] = to
+            roles[rest] = to
         elseif family == "permissions" then
             -- [] from JSON: an empty Lua table would become {}.
             local entry = android.permissions[to] or json.decode('{"grant":[],"revoke":[],"flags":{}}')
@@ -230,14 +263,17 @@ function M.write(changes)
             table.insert(android.disabled, to)
         elseif family == "keep-on" then
             table.insert(keep, to)
+        elseif family == "battery-unrestricted" then
+            table.insert(android.deviceidleExempt, to)
         elseif family == "private-space-off" then
             table.insert(private, to)
         end
     end
 
     -- Every refusal comes before the first write.
+    local holders = (#android.disabled > 0 or #private > 0) and role_holders() or {}
     for _, package in ipairs(android.disabled) do
-        refuse_in_use("0", package)
+        refuse_in_use("0", package, holders)
     end
     if #keep > 0 then
         local installed = packages_of("0", "")
@@ -256,7 +292,7 @@ function M.write(changes)
         phone.fail("this phone has no private space")
     end
     for _, package in ipairs(private) do
-        refuse_in_use(user --[[@as string]], package)
+        refuse_in_use(user --[[@as string]], package, holders)
     end
 
     if engine_needed then
@@ -264,6 +300,15 @@ function M.write(changes)
     end
     -- One refusal does not stop the others.
     local refused = {}
+    for role, package in pairs(roles) do
+        local ok, out = command.try('adb shell "cmd role add-role-holder --user 0 $ROLE $PACKAGE" </dev/null', {
+            ROLE = "android.app.role." .. role:upper(),
+            PACKAGE = package,
+        })
+        if not ok then
+            table.insert(refused, ("Android refused to make %s the %s app: %s"):format(package, role, out))
+        end
+    end
     local function switch(verb, for_user, package)
         local ok, out = command.try('adb shell "pm $VERB --user $FOR_USER $PACKAGE" </dev/null', {
             VERB = verb,

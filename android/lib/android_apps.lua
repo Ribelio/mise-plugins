@@ -196,11 +196,17 @@ local function pin_arguments(app, pinned)
     local release = json.decode(response.body)
     if not pattern then
         for _, asset in ipairs(release.assets) do
-            -- nix-android takes a name it reads no CPU from for a universal build, and "arm32" is one.
-            if asset.name:lower():find("arm%-?32.*%.apk$") then
+            local name = asset.name:lower()
+            -- nix-android takes a name it reads no CPU from for a universal build, and "arm32" is one. It takes
+            -- the first file with the right package id, which can be a debug build.
+            local wrong = name:find("arm%-?32.*%.apk$") and "say arm32, which nix-android would install on any phone"
+                or name:find("debug.*%.apk$") and "include a debug build, which nix-android could pick"
+            if wrong then
                 phone.fail(
                     app.name
-                        .. ": its files say arm32, which nix-android would install on any phone; add #PATTERN to pick one:"
+                        .. ": its files "
+                        .. wrong
+                        .. "; add #PATTERN to pick one:"
                         .. file_names(release, "%.apk$")
                 )
             end

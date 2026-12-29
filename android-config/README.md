@@ -30,6 +30,9 @@ secure.lock_screen_show_silent_notifications = true
 [bootstrap.settings.android-config.permissions.CAMERA]
 "Example app" = "com.example.app"
 
+[bootstrap.settings.android-config.battery-unrestricted]
+"Example app" = "com.example.app"
+
 [bootstrap.settings.android-config.off]
 Chrome = "com.android.chrome"
 
@@ -53,12 +56,13 @@ mise bootstrap settings apply android-config
 | `settings.global.<name>`, `settings.secure.<name>`, `settings.system.<name>` | What `adb shell settings` stores; `true` and `false` stand for its `1` and `0` |
 | `roles.browser`, `roles.sms`, `roles.dialer`, `roles.home` | The default app's package |
 | `permissions.<PERMISSION>.<name>` | The package that gets `android.permission.<PERMISSION>` |
+| `battery-unrestricted.<name>` | The package of an app that keeps working while the phone sleeps, as "Unrestricted" does in its battery settings |
 | `off.<name>` | The package of an app to switch off for the main user, as Settings' Disable does; an app that is not installed counts as off |
 | `keep-on.<name>` | The package of an app that must stay on; it is switched back on when it is off |
 | `private-space-off.<name>` | Like `off`, for the private space's own copy of the app, whether the space is locked or not. On a phone without one, every app counts as off there |
 
 `<name>` is yours to choose; only the package reaches the phone. Taking a line out changes nothing on the
-phone: the app stays off, or keeps its permission.
+phone: the app stays off, or keeps its permission or its battery exemption.
 
 `apply` stops before it writes anything when an app that must stay on is not installed, or when an app to
 switch off is that profile's home, phone, SMS or keyboard app, which Android itself would allow.

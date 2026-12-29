@@ -62,6 +62,26 @@ function M.shell(code)
     return (out:gsub("\r", ""):gsub("\n+$", ""))
 end
 
+---Write a new temporary file. A full disk stops here, not later as a wrong answer from half a file.
+---@param content string
+---@return string path The caller removes it
+function M.temp_file(content)
+    local path = os.tmpname()
+    local file, err = io.open(path, "wb")
+    if file then
+        local written, write_err = file:write(content)
+        -- a small write reaches the disk only here
+        local closed, close_err = file:close()
+        if written and closed then
+            return path
+        end
+        err = write_err or close_err
+        os.remove(path)
+    end
+    M.fail("could not write a temporary file: " .. tostring(err))
+    return path
+end
+
 ---A nix-android manifest that declares nothing yet. It starts as JSON because an empty Lua table would
 ---become {} where the engine wants [].
 ---@param abi string
@@ -86,10 +106,7 @@ end
 ---@return string output What nix-android printed
 function M.converge(manifest, adb)
     local engine = M.nix_android() .. "/engine/converge.sh"
-    local path = os.tmpname()
-    local file = assert(io.open(path, "w"))
-    file:write(json.encode(manifest))
-    file:close()
+    local path = M.temp_file(json.encode(manifest))
     local ok, out = command.try(
         '"$ENGINE" "$MANIFEST" --apply',
         { ENGINE = engine, MANIFEST = path, NIX_ANDROID_ADB = adb or "adb" }

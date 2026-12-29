@@ -132,6 +132,16 @@ for unreadable in '' 'not an APK at all, but longer than one'; do
   echo "$unreadable" >"$FAKE_PHONE/apk.org.older"
   says "  its signing key on the phone could not be read, so Android may refuse this upgrade"
 done
+# a full /tmp is said as such, not taken for another key.
+if bwrap --dev-bind / / --size 4096 --tmpfs /tmp true 2>/dev/null; then
+  signed_apk $((0x7109871a)) "the key" >"$FAKE_PHONE/apk.org.older"
+  pinned_key "the key"
+  # the suite itself can live in /tmp
+  if out=$(bwrap --dev-bind / / --size 4096 --tmpfs /tmp --bind "$root" "$root" \
+    sh -c 'echo fill >/tmp/fill; mise bootstrap packages upgrade --dry-run' 2>&1); then false; fi
+  has "$out" "could not write a temporary file"
+  [[ $out != *"another signing key"* ]]
+fi
 # an upgrade skips an app with another key, brings the others up, and fails by name.
 signed_apk $((0x7109871a)) "the key" >"$FAKE_PHONE/apk.org.older"
 pinned_key "another key"

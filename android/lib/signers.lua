@@ -28,12 +28,9 @@ end
 ---@param hex string
 ---@return string sha256
 local function digest(hex)
-    local path = os.tmpname()
-    local file = assert(io.open(path, "wb"))
-    file:write((hex:gsub("%x%x", function(byte)
+    local path = phone.temp_file((hex:gsub("%x%x", function(byte)
         return string.char(tonumber(byte, 16))
     end)))
-    file:close()
     local sum = checksum.digest(path, "sha256")
     os.remove(path)
     return sum

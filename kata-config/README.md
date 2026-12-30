@@ -10,16 +10,19 @@ experimental = true
 
 [bootstrap.settings.kata-config]
 inbox = "inbox"
+undeclared = ""
 
-[bootstrap.settings.kata-config.area]
-website = "Work"
-garden = "Home"
-scratch = ""
+[bootstrap.settings.kata-config.projects]
+website = { area = "Work", folder = "~/code/website" }
+inbox = { area = "", folder = "" }
 ```
 
-- `area.<project>` is the project's heading in Kata's sidebar. `""` means it has none.
+- `area` is the project's heading in Kata's sidebar. `""` means it has none.
+- `folder` is where its work happens. The folder's `.kata.toml` must name the project. `""` means it
+  has no folder.
 - `inbox` is the project that Kata uses as its inbox.
+- `undeclared` lists the projects that Kata has and the file does not. Keep it `""` so that a new
+  project shows as a difference.
 
-`mise bootstrap settings status kata-config` shows each line beside Kata's value, and
-`--missing` exits with 1 when any differs. A project that Kata has and the file does not is named in
-a warning.
+`mise bootstrap settings status kata-config` shows each line beside the current value, and
+`--missing` exits with 1 when any differs.

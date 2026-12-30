@@ -1,15 +1,13 @@
 local json = require("json")
-local log = require("log")
 local runner = require("command")
 
----Reads Kata's project layout through the `kata` CLI.
+---Reads Kata's project layout through the `kata` CLI and each project folder's `.kata.toml`.
 ---@class KataConfig
 local M = {}
 
 -- Seconds the call may take: the daemon can be on another machine.
 local TIMEOUT = 30
 local LIST = "kata projects list --json"
-local AREA = "area."
 
 ---@return table[] projects Each `{ name, metadata, active, … }`
 local function projects()
@@ -21,48 +19,76 @@ local function projects()
     return data.projects
 end
 
----Read the declared keys: `area.<project>` is the project's sidebar heading, "" when it has none;
----`inbox` is the inbox project. A project Kata lacks is left out, and one that Kata has but the
----config does not declare is named in a warning.
+---The declared folder when its `.kata.toml` names the project, else what is wrong with it.
+---@param folder string
+---@param project string
+---@return string
+local function check_folder(folder, project)
+    if folder == "" then
+        return ""
+    end
+    -- shortcut: reads the file itself, until Kata can resolve a folder without changing anything
+    local file = io.open((folder:gsub("^~/", os.getenv("HOME") .. "/")) .. "/.kata.toml")
+    if not file then
+        return "no .kata.toml there"
+    end
+    local text = file:read("*a")
+    file:close()
+    local bound = ("\n" .. text):match('\n%s*%[project%].-\n%s*name%s*=%s*"([^"]*)"')
+    if bound == project then
+        return folder
+    end
+    return "belongs to " .. (bound or "no project")
+end
+
+---Read the declared keys:
+---`projects.<name>.area`, its sidebar heading, "" for none;
+---`projects.<name>.folder`, the folder whose work it holds, "" for none;
+---`inbox`, the inbox project; `undeclared`, the projects in Kata that no line declares.
+---A project Kata lacks is left out, so it shows as unset.
 ---@param keys string[]
+---@param declared table<string, SettingValue>
 ---@return table<string, SettingValue>
-function M.read(keys)
-    local areas, undeclared, values = {}, {}, {}
+function M.read(keys, declared)
+    local areas, inbox = {}, nil
     for _, project in ipairs(projects()) do
         if project.active then
             local metadata = project.metadata or {}
             areas[project.name] = type(metadata.area) == "string" and metadata.area or ""
-            undeclared[project.name] = true
             if metadata.role == "inbox" then
-                values.inbox = project.name
+                inbox = project.name
             end
         end
     end
 
-    local declares_areas, declares_inbox = false, false
+    local values, seen = {}, {}
     for _, key in ipairs(keys) do
-        if key == "inbox" then
-            declares_inbox = true
-        elseif key:sub(1, #AREA) == AREA and #key > #AREA then
-            local name = key:sub(#AREA + 1)
-            declares_areas = true
-            values[key] = areas[name]
-            undeclared[name] = nil
-        else
-            error("kata-config: unknown key " .. key .. "; declare area.<project> or inbox", 0)
+        local name, field = key:match("^projects%.(.+)%.(%a+)$")
+        if field == "area" or field == "folder" then
+            seen[name] = true
+            local other = field == "area" and "folder" or "area"
+            if declared["projects." .. name .. "." .. other] == nil then
+                error("kata-config: projects." .. name .. " has no " .. other .. '; write "" for none', 0)
+            end
+            if areas[name] then
+                values[key] = field == "area" and areas[name] or check_folder(tostring(declared[key]), name)
+            end
+        elseif key == "inbox" then
+            values.inbox = inbox
+        elseif key ~= "undeclared" then
+            error("kata-config: unknown key " .. key, 0)
         end
-    end
-    if not declares_inbox then
-        values.inbox = nil
     end
 
-    if declares_areas and next(undeclared) then
+    if declared.undeclared ~= nil then
         local names = {}
-        for name in pairs(undeclared) do
-            names[#names + 1] = name
+        for name in pairs(areas) do
+            if not seen[name] then
+                names[#names + 1] = name
+            end
         end
         table.sort(names)
-        log.warn("kata-config: in Kata but not declared: " .. table.concat(names, ", "))
+        values.undeclared = table.concat(names, ", ")
     end
     return values
 end

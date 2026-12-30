@@ -8,7 +8,7 @@ README, tests and release tags.
 | --- | --- | --- |
 | [`omp`](omp/README.md) | Package manager plugin for [omp](https://github.com/can1357/oh-my-pi) marketplace plugins | `omp-v0.1.0` |
 | [`omp-config`](omp-config/README.md) | Settings plugin: declare `omp config` values in `mise.toml` | `omp-config-v0.2.0` |
-| [`profiles`](profiles/README.md) | Settings plugin: keep working folders, [Obsidian](https://obsidian.md) vault folders and their icons in step with one list of profiles | none yet |
+| [`profiles`](profiles/README.md) | Settings plugin: keep working folders, [Obsidian](https://obsidian.md) vault folders and their icons in step with one list of profiles | `profiles-v0.1.0` |
 | [`android`](android/README.md) | Package manager plugin: a phone's apps over adb, from a lock file | none yet |
 | [`android-config`](android-config/README.md) | Settings plugin: a phone's Android settings over adb | none yet |
 | [`kata-config`](kata-config/README.md) | Settings plugin, read-only so far: compare [Kata](https://katatracker.com)'s projects with `mise.toml` | none yet |
@@ -25,6 +25,7 @@ name. In `mise.toml`, with mise 2026.12.17 or newer (the plugin's README says wh
 omp = { url = "git::https://github.com/Ribelio/mise-plugins.git//omp", version = "0.1", version_prefix = "omp-v" }
 sablier = { url = "git::https://github.com/Ribelio/mise-plugins.git//sablier", version = "0.3", version_prefix = "sablier-v" }
 omp-config = { url = "git::https://github.com/Ribelio/mise-plugins.git//omp-config", version = "0.2", version_prefix = "omp-config-v" }
+profiles = { url = "git::https://github.com/Ribelio/mise-plugins.git//profiles", version = "0.1", version_prefix = "profiles-v" }
 ```
 
 mise installs the newest tag that matches `version` and locks its commit in `mise.lock`;

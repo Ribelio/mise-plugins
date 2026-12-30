@@ -51,6 +51,9 @@ local RENAME = [[async (a) => {
   await fm.renameFile(dir, a.to);
   const note = v.getAbstractFileByPath(a.to + "/" + a.old + ".md");
   if (note && a.old !== a.name) await fm.renameFile(note, a.to + "/" + a.name + ".md");
+  // Obsidian goes on watching only the renamed folder itself, and would miss other programs' edits below it.
+  for (const f of v.getAllLoadedFiles())
+    if (f.children && f.path.startsWith(a.to + "/")) await v.adapter.startWatchPath(f.path);
   for (let i = 0, last = -1, same = 0; i < 40 && same < 3; i++) {
     await new Promise((r) => setTimeout(r, 500));
     const n = missing().size;

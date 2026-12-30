@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Tests for the profiles settings plugin: real mise and a throwaway home (see
+# https://mise.jdx.dev/plugin-publishing.html#automated-testing), with test/fake-obsidian as `obsidian`.
+set -u -o pipefail
+
+plugin_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+for tool in mise jq git; do
+    command -v "$tool" > /dev/null || { echo "test/run.sh needs $tool on PATH" >&2; exit 2; }
+done
+
+root="$(mktemp -d)"
+trap 'rm -rf "$root"' EXIT
+export MISE_CONFIG_DIR="$root/config" MISE_SYSTEM_CONFIG_DIR="$root/system" MISE_GLOBAL_CONFIG_FILE="$root/global.toml"
+export MISE_DATA_DIR="$root/data" MISE_CACHE_DIR="$root/cache" MISE_STATE_DIR="$root/state"
+export MISE_ENV_CACHE=0 MISE_YES=1 MISE_TRUSTED_CONFIG_PATHS="$root"
+unset MISE_SAFE MISE_DISABLE_BACKENDS MISE_EXPERIMENTAL MISE_ENV
+mkdir -p "$root/bin"
+ln -s "$plugin_dir/test/fake-obsidian" "$root/bin/obsidian"
+ln -s "$plugin_dir/test/fake-pgrep" "$root/bin/pgrep"
+export PATH="$root/bin:$PATH" HOME="$root/home" FAKE_LOG="$root/calls"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+mise plugins link profiles "$plugin_dir" > /dev/null || { echo "cannot link the plugin" >&2; exit 2; }
+
+failures=0
+name=
+fail() { printf '  FAIL %s: %s\n' "$name" "$*"; failures=$((failures + 1)); }
+
+# fresh: Music with Tuna inside it, both laid out; Books without shortcuts; Food without a vault folder.
+fresh() {
+    name="$1"
+    rm -rf "$HOME" "$FAKE_LOG"; : > "$FAKE_LOG"
+    mkdir -p "$HOME"/P/{music/tuna,books,food} "$HOME"/Vault/{.obsidian/plugins/iconic,L/Music/Tuna,L/Books,L/Money}
+    echo '{"fileIcons":{"L/Music":{"icon":"lucide-guitar","color":"#eba0ac"}}}' > "$HOME/Vault/.obsidian/plugins/iconic/data.json"
+    touch "$HOME"/Vault/L/{Music/Music,Music/Tuna/Tuna,Books/Books}.md
+    ln -s ../../Vault/L/Music "$HOME/P/music/vault"; ln -s vault/Music.md "$HOME/P/music/profile.md"
+    ln -s ../../../Vault/L/Music/Tuna "$HOME/P/music/tuna/vault"; ln -s vault/Tuna.md "$HOME/P/music/tuna/profile.md"
+    git -C "$HOME/Vault" init -q; git -C "$HOME/Vault" add -A; git -C "$HOME/Vault" commit -qm x
+    list Music Tuna
+}
+
+# list MUSIC TUNA [LINE]: declare the profiles under these names.
+list() {
+    cat > "$HOME/mise.toml" << EOF
+[settings]
+experimental = true
+[bootstrap.settings.profiles]
+folder = "~/P/{path}/"
+vault = "~/Vault/L/{name_path}/"
+[bootstrap.settings.profiles.profile]
+music = { name = "$1", icon = "guitar", color = "maroon", about = "a \"quoted\" word" }
+tuna = { name = "$2", in = "music", until = 2026-12-04 }
+food = { name = "Food", icon = "chef-hat", vault = false }
+${3:-}
+EOF
+}
+
+m() { out="$(cd "$HOME" && mise bootstrap settings "$@" profiles 2>&1)"; rc=$?; }
+has() { case "$out" in *"$1"*) ;; *) fail "output lacks '$1': $out" ;; esac; }
+is() { [ "$1" = "$2" ] || fail "expected '$2', got '$1'"; }
+in_order() { m status --missing; [ "$rc" -eq 0 ] || fail "still differs: $out"; }
+refused() { [ "$rc" -ne 0 ] || fail "was not refused: $out"; has "$1"; is "$(cat "$FAKE_LOG")" ""; }
+
+fresh "a finished layout matches and is left alone"
+in_order
+m apply; is "$rc" 0; is "$(cat "$FAKE_LOG")" ""
+
+fresh "missing shortcuts are made"
+list Music Tuna 'books = { name = "Books", icon = "book", color = "sky" }'
+m status --missing; is "$rc" 1; has 'profile.books.name'
+m apply; is "$rc" 0
+is "$(readlink "$HOME/P/books/vault")" ../../Vault/L/Books
+is "$(readlink "$HOME/P/books/profile.md")" vault/Books.md
+is "$(jq -c '.fileIcons."L/Books"' "$HOME/Vault/.obsidian/plugins/iconic/data.json")" '{"color":"#89dceb","icon":"lucide-book"}'
+in_order
+
+fresh "a real file is never replaced by a shortcut"
+echo mine > "$HOME/P/books/profile.md"
+list Music Tuna 'books = { name = "Books" }'
+m apply; refused "is not a shortcut"; is "$(cat "$HOME/P/books/profile.md")" mine
+
+fresh "a rename moves the folder, its note and the shortcuts, the child's too"
+list Sound Tuna
+m apply; is "$rc" 0; has "L/Music is now L/Sound"
+[ -e "$HOME/Vault/L/Sound/Sound.md" ] || fail "the main note was not renamed"
+is "$(readlink "$HOME/P/music/vault")" ../../Vault/L/Sound
+is "$(readlink "$HOME/P/music/tuna/vault")" ../../../Vault/L/Sound/Tuna
+[ -e "$HOME/P/music/tuna/profile.md" ] || fail "the child's note shortcut is broken"
+
+fresh "a parent and its child renamed together"
+list Sound Band
+m apply; is "$rc" 0
+is "$(readlink "$HOME/P/music/tuna/vault")" ../../../Vault/L/Sound/Band
+[ -e "$HOME/P/music/tuna/profile.md" ] || fail "the child's note shortcut is broken"
+
+fresh "a file that spells out the old path is named after a rename"
+echo '{"q":"L/Music/Songs"}' > "$HOME/Vault/.obsidian/views.json"
+git -C "$HOME/Vault" add -A; git -C "$HOME/Vault" commit -qm y
+list Sound Tuna
+m apply; has "still spell out L/Music: "; has ".obsidian/views.json"
+
+fresh "no rename while Obsidian is closed"
+touch "$HOME/closed"; list Sound Tuna; m apply; refused "Obsidian is closed"
+
+fresh "no rename onto a name that is taken"
+list Books Tuna; m apply; refused "already exists"
+
+fresh "no rename over uncommitted changes"
+echo x > "$HOME/Vault/new.md"; list Sound Tuna; m apply; refused "uncommitted changes"
+
+fresh "a dry run changes nothing"
+list Sound Tuna; m apply --dry-run; is "$rc" 0; has '"Music" -> "Sound"'; is "$(cat "$FAKE_LOG")" ""
+
+fresh "a profile without a folder is found by its name, never created"
+list Music Tuna 'money = { name = "Money" }'; in_order
+list Music Tuna 'money = { name = "Cash" }'; m apply; refused "no vault folder"
+
+fresh "mistakes in the list are named"
+list Music Tuna 'x = { name = "X", in = "nobody" }'; m status; has "x: \`in\` must name a top-level profile"
+list Music Tuna 'x = { icon = "book" }'; m status; has "x: give it a \`name\`"
+list Music Tuna 'x = { name = "Money", colour = "sky" }'; m status; has "unknown field profile.x.colour"
+
+if [ "$failures" -ne 0 ]; then echo "$failures assertion(s) failed" >&2; exit 1; fi
+echo "all tests passed"

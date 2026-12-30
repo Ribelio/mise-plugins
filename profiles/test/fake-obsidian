@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Stands in for `obsidian vault=NAME eval code=JS`: does on disk what the JavaScript asks the app to do.
+code="${2#code=}"
+[ "$1" = vault=Vault ] || { echo "unexpected vault: $1"; exit 1; }
+[ "$2" = eval ] && code="${3#code=}"
+arg="${code##*\})(}"
+arg="${arg%)}"
+echo "$arg" >> "$FAKE_LOG"
+cd "$HOME/Vault" || exit 1
+case "$(jq -r .op <<< "$arg")" in
+rename)
+    from="$(jq -r .from <<< "$arg")" to="$(jq -r .to <<< "$arg")"
+    mv "$from" "$to"
+    [ ! -e "$to/$(jq -r .old <<< "$arg").md" ] || mv "$to/$(jq -r .old <<< "$arg").md" "$to/$(jq -r .name <<< "$arg").md"
+    echo '=> {"broken":[]}'
+    ;;
+icons)
+    data=.obsidian/plugins/iconic/data.json
+    jq --argjson a "$arg" 'reduce $a.icons[] as $c (.; .fileIcons[$c.path] |= ((. // {}) + ($c | del(.path))) | if $c.color == "" then del(.fileIcons[$c.path].color) else . end)' "$data" > "$data.new" && mv "$data.new" "$data"
+    echo '=> {}'
+    ;;
+esac

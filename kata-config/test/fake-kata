@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stands in for kata: answers `projects list --json` from $FAKE_KATA_JSON, refuses the rest.
+[ "$*" = "projects list --json" ] || { echo "fake-kata: unexpected call: $*" >&2; exit 2; }
+[ -f "$FAKE_KATA_JSON" ] || { echo "kata: daemon unavailable" >&2; exit 7; }
+cat "$FAKE_KATA_JSON"

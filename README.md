@@ -10,6 +10,7 @@ README, tests and release tags.
 | [`omp-config`](omp-config/README.md) | Settings plugin: declare `omp config` values in `mise.toml` | `omp-config-v0.2.0` |
 | [`android`](android/README.md) | Package manager plugin: a phone's apps over adb, from a lock file | none yet |
 | [`android-config`](android-config/README.md) | Settings plugin: a phone's Android settings over adb | none yet |
+| [`kata-config`](kata-config/README.md) | Settings plugin, read-only so far: compare [Kata](https://katatracker.com)'s projects with `mise.toml` | none yet |
 | [`sablier`](sablier/README.md) | Package manager plugin for [Sablier](https://sablierapp.dev) groups | `sablier-v0.3.0` |
 
 ## Install

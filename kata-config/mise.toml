@@ -1,0 +1,7 @@
+[tasks.test]
+extends = "test"
+description = "Run the plugin against a fake kata in an isolated mise"
+
+[tasks.format]
+description = "Format Lua files"
+run = "stylua ."

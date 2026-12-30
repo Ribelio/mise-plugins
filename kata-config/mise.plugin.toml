@@ -1,0 +1,3 @@
+[bootstrap-settings]
+requires = ["kata"]
+os = ["linux", "macos"]

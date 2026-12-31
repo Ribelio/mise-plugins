@@ -12,6 +12,7 @@ experimental = true
 [bootstrap.settings.profiles]
 folder = "~/Profiles/{path}/"
 vault = "~/Notes/Profiles/{name_path}/"
+drive = "~/Drive/{name}/"
 
 [bootstrap.settings.profiles.profile]
 music = { name = "Music", icon = "guitar", color = "maroon", about = "playing and making music" }
@@ -21,6 +22,9 @@ cooking = { name = "Cooking", icon = "chef-hat", vault = false }
 
 `{path}` is the profile's key with its parent's (`music/band`), `{name_path}` the same with names
 (`Music/Band`). Keep the whole section in one file.
+
+`drive` is optional: a mounted cloud drive with a top-level folder per profile, for those that need
+one. The plugin warns about folders that match no profile, and skips that while nothing is mounted.
 
 | Field | What the plugin does with it |
 |---|---|
@@ -43,6 +47,7 @@ folder. `mise bootstrap` applies settings too, so a changed `name` is renamed th
 The plugin refuses, before it changes anything, when:
 
 - Obsidian is closed, or does not update links by itself;
+- `drive` is declared and not mounted, since its folder is renamed first;
 - the new name is taken;
 - the vault is a git repository with uncommitted changes.
 

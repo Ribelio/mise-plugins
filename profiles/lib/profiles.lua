@@ -1,4 +1,5 @@
 local json = require("json")
+local log = require("log")
 local obsidian = require("obsidian")
 local runner = require("command")
 
@@ -160,6 +161,7 @@ end
 ---Every declared profile, parents first.
 ---@return Profile[]
 ---@return table<string, Profile> by_slug
+---@return table<string, string> places
 local function load()
     local entries, places = declared()
     local list, by_slug = {}, {}
@@ -206,13 +208,38 @@ local function load()
         add(slug)
     end
     inspect(list)
-    return list, by_slug
+    return list, by_slug, places
 end
 
 ---@param path string
 ---@return string
 local function base(path)
     return path:match("([^/]+)$")
+end
+
+---The mount point that holds the Drive folders, or nil while nothing is mounted there.
+---@param places table<string, string>
+---@return string?
+local function drive_root(places)
+    local root = (places.drive or ""):gsub("^~/", os.getenv("HOME") .. "/"):gsub("/{name}/?$", "")
+    return runner.try('mountpoint -q "$D"', { D = root }) and root or nil
+end
+
+---Warn, since a difference that no write can settle would fail every `mise bootstrap`.
+---@param drive string
+---@param list Profile[]
+local function warn_strays(drive, list)
+    local known = {}
+    for _, p in ipairs(list) do
+        known[p.name] = true
+        known[base(p.current or p.name)] = true -- its Drive folder's name until a rename is applied
+    end
+    local find = [[find "$D" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n']]
+    for name in runner.run("reading the Drive", find, { env = { D = drive } }):gmatch("[^\n]+") do
+        if not known[name] then
+            log.warn("profiles: " .. drive .. "/" .. name .. " matches no profile")
+        end
+    end
 end
 
 ---The name on disk: nil while a shortcut is missing or wrong.
@@ -253,16 +280,20 @@ end
 ---@param values table<string, SettingValue>
 ---@return table<string, SettingValue>
 function M.read(keys, values)
-    local list, by_slug = load()
+    local list, by_slug, places = load()
     local root = vault_root(list)
     local shown = icons(root)
+    local drive = drive_root(places)
+    if drive then
+        warn_strays(drive, list)
+    end
     local out = {}
     for _, key in ipairs(keys) do
         local slug, field = key:match("^profile%.([^.]+)%.([^.]+)$")
         local p = by_slug[slug]
         if p and not FIELDS[field] then
             fail("unknown field " .. key)
-        elseif not p and key ~= "folder" and key ~= "vault" then
+        elseif not p and key ~= "folder" and key ~= "vault" and key ~= "drive" then
             fail("unknown key " .. key)
         end
         local vault = p and p.vault
@@ -329,8 +360,9 @@ end
 ---@param changes SettingsChange[]
 ---@return string[] follow_up
 function M.write(changes)
-    local list = load()
+    local list, _, places = load()
     local root = vault_root(list)
+    local drive = drive_root(places)
     local names, looks, steps = {}, {}, {}
     for _, c in ipairs(changes) do
         local slug, field = c.key:match("^profile%.([^.]+)%.([^.]+)$")
@@ -360,10 +392,17 @@ function M.write(changes)
                 if runner.try('[ -e "$D" ]', { D = p.vault }) then
                     fail(p.slug .. ": cannot rename " .. from .. ", " .. p.vault .. " already exists")
                 end
+                local env = { D = drive, OLD = base(from), NEW = p.name }
+                if drive and runner.try('[ -d "$D/$OLD" ] && [ -e "$D/$NEW" ]', env) then
+                    fail(p.slug .. ": cannot rename its Drive folder, " .. drive .. "/" .. p.name .. " already exists")
+                end
             end
         end
     end
     if renames then
+        if places.drive and not drive then
+            fail(places.drive .. " is not mounted; its folder is renamed with the vault's")
+        end
         if not obsidian.is_open() then
             fail("Obsidian is closed; it has to do the rename so that links follow")
         end
@@ -382,6 +421,11 @@ function M.write(changes)
                 from = p.parent.vault .. "/" .. base(from)
             end
             if from and base(from) ~= p.name then
+                if drive then
+                    -- Before the vault, whose folder is what remembers the old name if this run stops here.
+                    local env = { D = drive, OLD = base(from), NEW = p.name }
+                    runner.run("Drive rename", '[ ! -d "$D/$OLD" ] || mv -T -- "$D/$OLD" "$D/$NEW"', { env = env })
+                end
                 for _, step in ipairs(rename(root, from, p)) do
                     table.insert(steps, step)
                 end

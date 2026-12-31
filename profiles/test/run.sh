@@ -17,6 +17,7 @@ unset MISE_SAFE MISE_DISABLE_BACKENDS MISE_EXPERIMENTAL MISE_ENV
 mkdir -p "$root/bin"
 ln -s "$plugin_dir/test/fake-obsidian" "$root/bin/obsidian"
 ln -s "$plugin_dir/test/fake-pgrep" "$root/bin/pgrep"
+ln -s "$plugin_dir/test/fake-mountpoint" "$root/bin/mountpoint"
 export PATH="$root/bin:$PATH" HOME="$root/home" FAKE_LOG="$root/calls"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mise plugins link profiles "$plugin_dir" > /dev/null || { echo "cannot link the plugin" >&2; exit 2; }
@@ -35,8 +36,12 @@ fresh() {
     ln -s ../../Vault/L/Music "$HOME/P/music/vault"; ln -s vault/Music.md "$HOME/P/music/profile.md"
     ln -s ../../../Vault/L/Music/Tuna "$HOME/P/music/tuna/vault"; ln -s vault/Tuna.md "$HOME/P/music/tuna/profile.md"
     git -C "$HOME/Vault" init -q; git -C "$HOME/Vault" add -A; git -C "$HOME/Vault" commit -qm x
+    drive=
     list Music Tuna
 }
+
+# with_drive: a mounted Drive holding Music, Tuna and a hidden folder.
+with_drive() { drive='drive = "~/Drive/{name}/"'; mkdir -p "$HOME"/Drive/{Music,Tuna,.Trash}; echo song > "$HOME/Drive/Music/song"; touch "$HOME/mounted"; list Music Tuna; }
 
 # list MUSIC TUNA [LINE]: declare the profiles under these names.
 list() {
@@ -46,6 +51,7 @@ experimental = true
 [bootstrap.settings.profiles]
 folder = "~/P/{path}/"
 vault = "~/Vault/L/{name_path}/"
+$drive
 [bootstrap.settings.profiles.profile]
 music = { name = "$1", icon = "guitar", color = "maroon", about = "a \"quoted\" word" }
 tuna = { name = "$2", in = "music", until = 2026-12-04 }
@@ -113,6 +119,32 @@ list Sound Tuna; m apply --dry-run; is "$rc" 0; has '"Music" -> "Sound"'; is "$(
 fresh "a profile without a folder is found by its name, never created"
 list Music Tuna 'money = { name = "Money" }'; in_order
 list Music Tuna 'money = { name = "Cash" }'; m apply; refused "no vault folder"
+
+fresh "a Drive folder is renamed with its profile, the child's apart"
+with_drive; in_order
+list Sound Band; m apply; is "$rc" 0
+is "$(cd "$HOME/Drive" && echo *)" "Band Sound"; is "$(cat "$HOME/Drive/Sound/song")" song
+
+fresh "the Drive goes first: a failed vault rename is finished by the next run"
+with_drive; list Sound Tuna
+ln -sf "$(type -P false)" "$root/bin/obsidian"; m apply
+[ -d "$HOME/Drive/Sound" ] && [ -d "$HOME/Vault/L/Music" ] || fail "the Drive was not renamed first: $out"
+ln -sf "$plugin_dir/test/fake-obsidian" "$root/bin/obsidian"
+m apply; is "$rc" 0; [ -d "$HOME/Vault/L/Sound" ] || fail "the second run did not finish"
+
+fresh "a Drive folder of no profile is reported, never changed; a missing one is not made"
+with_drive; mkdir "$HOME/Drive/Old Name"; rmdir "$HOME/Drive/Tuna"
+m apply; is "$rc" 0; has "Drive/Old Name matches no profile"
+is "$(cd "$HOME/Drive" && echo *)" "Music Old Name"
+
+fresh "an unmounted Drive is not checked, and stops a rename"
+with_drive; mkdir "$HOME/Drive/Old"; rm "$HOME/mounted"; in_order
+case "$out" in *"matches no profile"*) fail "an unmounted Drive was checked" ;; esac
+list Sound Tuna; m apply; refused "is not mounted"; [ -d "$HOME/Drive/Music" ] || fail "the Drive changed"
+
+fresh "no rename onto a Drive folder that is taken"
+with_drive; mkdir "$HOME/Drive/Sound"; list Sound Tuna; m apply; refused "already exists"
+[ -d "$HOME/Drive/Music" ] || fail "the Drive changed"
 
 fresh "mistakes in the list are named"
 list Music Tuna 'x = { name = "X", in = "nobody" }'; m status; has "x: \`in\` must name a top-level profile"

@@ -52,22 +52,29 @@ out=$(apply)
 out=$(mise bootstrap settings status --missing android-config 2>&1)
 
 # `off` switches off what is on, and counts an app the phone lacks as off. A name that continues
-# another's keeps both entries.
+# another's keeps both entries. A mistyped package warns; an uninstalled but known one does not.
+echo org.removed >"$FAKE_PHONE/uninstalled"
 config <<'TOML'
 [bootstrap.settings.android-config.off]
 Unwanted = "org.unwanted"
 "Off already" = "org.already.off"
-Absent = "org.absent"
+Removed = "org.removed"
+Typo = "org.absent"
 [bootstrap.settings.android-config.keep-on]
 Wanted = "org.wanted"
 "Wanted.overlay" = "org.wanted.overlay"
 TOML
 out=$(apply)
 [ "$(cat "$FAKE_PHONE/calls.log")" = "pm disable-user --user 0 org.unwanted" ]
+has "$out" "off.Typo: org.absent is not on the phone"
+ has "$out" "org.removed" && exit 1
 out=$(mise bootstrap settings status --missing android-config 2>&1)
-[ "$(grep -cE '^android-config  (off|keep-on)\.' <<<"$out")" = 5 ]
+[ "$(grep -cE '^android-config  (off|keep-on)\.' <<<"$out")" = 6 ]
+has "$out" "off.Typo: org.absent is not on the phone"
+ has "$out" "org.removed" && exit 1
 out=$(apply)
 [ "$(writes)" = 1 ]
+rm "$FAKE_PHONE/uninstalled"
 
 # an app that must stay on is switched back on; one the phone lacks stops the run before any write.
 keep_on() {

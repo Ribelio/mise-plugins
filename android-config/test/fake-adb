@@ -44,6 +44,7 @@ case "$*" in
   "pm list packages --show-versioncode"* | "pm list packages -3"*) echo "package:org.app versionCode:1" ;;
   "pm list packages -d "*) sed 's/^/package:/' "$FAKE_PHONE/off" ;;
   "pm list packages -e "*) grep -vxFf "$FAKE_PHONE/off$user" "$FAKE_PHONE/apps$user" | sed 's/^/package:/' ;;
+  "pm list packages -u "*) cat "$FAKE_PHONE/apps" "$FAKE_PHONE/uninstalled" 2>/dev/null | sed 's/^/package:/' ;;
   "pm list packages "*) sed 's/^/package:/' "$FAKE_PHONE/apps" ;;
   "pm enable --user 0 "*) echo "$*" >>"$FAKE_PHONE/calls.log"; sed -i "/^$5\$/d" "$FAKE_PHONE/off" ;;
   "pm disable-user "*)

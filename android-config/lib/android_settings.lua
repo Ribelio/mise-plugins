@@ -5,6 +5,7 @@
 -- it reads with a command that Android 12 lacks.
 local command = require("command")
 local json = require("json")
+local log = require("log")
 local phone = require("phone")
 
 local M = {}
@@ -122,7 +123,7 @@ function M.read(keys, declared)
     phone.check()
     -- Read once per run; not kept longer, as mise reads again after writing.
     local enabled, permissions, private = {}, {}, nil
-    local roles, unrestricted
+    local roles, unrestricted, known
 
     ---Whether the user has the app and can run it.
     local function is_on(user, package)
@@ -180,7 +181,15 @@ install_permission_block <<<"$dump"]],
                 values[key] = "not granted"
             end
         elseif key:find("^off%..") then
-            values[key] = is_on("0", package) and "on" or package
+            if is_on("0", package) then
+                values[key] = "on"
+            else
+                known = known or packages_of("0", " -u")
+                if not known[package] then
+                    log.warn(key .. ": " .. package .. " is not on the phone (typo?)")
+                end
+                values[key] = package
+            end
         elseif key:find("^keep%-on%..") then
             values[key] = is_on("0", package) and package or "off"
         elseif key:find("^battery%-unrestricted%..") then

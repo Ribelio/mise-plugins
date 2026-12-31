@@ -5,8 +5,8 @@ Installs [Tern](https://tern.sh) plugins as mise tools, so `mise outdated`, `mis
 
 ```toml
 # mise.toml
-[bootstrap.plugins]
-tern = { url = "git::https://github.com/Ribelio/mise-plugins.git//tern", version = "0.1", version_prefix = "tern-v" }
+[plugins]
+tern = "git::https://github.com/Ribelio/mise-plugins.git//tern?ref=tern-v0.1.0"
 
 [tools]
 "tern:gabrielmoreira/mise-tern-plugin" = "latest"

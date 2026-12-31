@@ -27,7 +27,6 @@ omp = { url = "git::https://github.com/Ribelio/mise-plugins.git//omp", version =
 sablier = { url = "git::https://github.com/Ribelio/mise-plugins.git//sablier", version = "0.3", version_prefix = "sablier-v" }
 omp-config = { url = "git::https://github.com/Ribelio/mise-plugins.git//omp-config", version = "0.2", version_prefix = "omp-config-v" }
 profiles = { url = "git::https://github.com/Ribelio/mise-plugins.git//profiles", version = "0.2", version_prefix = "profiles-v" }
-tern = { url = "git::https://github.com/Ribelio/mise-plugins.git//tern", version = "0.1", version_prefix = "tern-v" }
 ```
 
 mise installs the newest tag that matches `version` and locks its commit in `mise.lock`;

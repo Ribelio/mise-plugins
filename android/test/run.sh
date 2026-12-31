@@ -11,6 +11,7 @@ trap 'kill $web 2>/dev/null || true; rm -rf "$root"' EXIT
 web=
 for v in $(compgen -v | grep -E '^(MISE_|ANDROID_)'); do unset "$v"; done
 export HOME=$root/home XDG_CACHE_HOME=$root/xdg MISE_YES=1 MISE_ENV_CACHE=0
+export NO_COLOR=1 # mise colors its output even into a pipe, and the checks match whole lines
 export MISE_CONFIG_DIR=$root/config MISE_SYSTEM_CONFIG_DIR=$root/system MISE_GLOBAL_CONFIG_FILE=$root/global.toml
 export MISE_DATA_DIR=$root/data MISE_CACHE_DIR=$root/cache MISE_STATE_DIR=$root/state
 export FAKE_PHONE=$root/phone FAKE_WEB=$root/web

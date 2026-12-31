@@ -13,6 +13,7 @@ README, tests and release tags.
 | [`android-config`](android-config/README.md) | Settings plugin: a phone's Android settings over adb | none yet |
 | [`kata-config`](kata-config/README.md) | Settings plugin, read-only so far: compare [Kata](https://katatracker.com)'s projects with `mise.toml` | none yet |
 | [`sablier`](sablier/README.md) | Package manager plugin for [Sablier](https://sablierapp.dev) groups | `sablier-v0.3.0` |
+| [`tern`](tern/README.md) | Backend plugin: install [Tern](https://tern.sh) plugins as tools, with `mise outdated` and `mise upgrade` | `tern-v0.1.0` |
 
 ## Install
 
@@ -26,6 +27,7 @@ omp = { url = "git::https://github.com/Ribelio/mise-plugins.git//omp", version =
 sablier = { url = "git::https://github.com/Ribelio/mise-plugins.git//sablier", version = "0.3", version_prefix = "sablier-v" }
 omp-config = { url = "git::https://github.com/Ribelio/mise-plugins.git//omp-config", version = "0.2", version_prefix = "omp-config-v" }
 profiles = { url = "git::https://github.com/Ribelio/mise-plugins.git//profiles", version = "0.2", version_prefix = "profiles-v" }
+tern = { url = "git::https://github.com/Ribelio/mise-plugins.git//tern", version = "0.1", version_prefix = "tern-v" }
 ```
 
 mise installs the newest tag that matches `version` and locks its commit in `mise.lock`;

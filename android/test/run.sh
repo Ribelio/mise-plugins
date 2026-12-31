@@ -2,7 +2,7 @@
 # Runs the plugin in an isolated mise against test/fake-adb and a web of files in one folder: for
 # nix-android's scripts through a fake curl, for the plugin through a local server that mise sends every
 # https address to. Never reaches a phone or the network.
-set -euo pipefail
+set -Eeuo pipefail
 
 plugin=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 engine_dir=$(cd "$plugin/.." && mise where http:nix-android)

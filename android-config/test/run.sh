@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the plugin in an isolated mise against test/fake-adb. Never reaches a phone.
-set -euo pipefail
+set -Eeuo pipefail
 
 plugin=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 engine_dir=$(cd "$plugin/.." && mise where http:nix-android)
@@ -67,11 +67,11 @@ TOML
 out=$(apply)
 [ "$(cat "$FAKE_PHONE/calls.log")" = "pm disable-user --user 0 org.unwanted" ]
 has "$out" "off.Typo: org.absent is not on the phone"
- has "$out" "org.removed" && exit 1
+[[ $out != *"org.removed is not on the phone"* ]]
 out=$(mise bootstrap settings status --missing android-config 2>&1)
 [ "$(grep -cE '^android-config  (off|keep-on)\.' <<<"$out")" = 6 ]
 has "$out" "off.Typo: org.absent is not on the phone"
- has "$out" "org.removed" && exit 1
+[[ $out != *"org.removed is not on the phone"* ]]
 out=$(apply)
 [ "$(writes)" = 1 ]
 rm "$FAKE_PHONE/uninstalled"

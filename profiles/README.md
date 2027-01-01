@@ -28,8 +28,8 @@ one. The plugin warns about folders that match no profile, and skips that while 
 
 | Field | What the plugin does with it |
 |---|---|
-| `name` | Links `vault` and `profile.md` in the working folder to the vault folder and its main note, `Name/Name.md`. Change it and the vault folder and note are renamed. |
-| `in` | Puts the profile inside a top-level one. |
+| `name` | Links `vault` and `profile.md` in the working folder to the vault folder and its main note, `Name/Name.md`. Change it and the vault folder and note are renamed. Two profiles cannot share a name when that gives them one folder. |
+| `in` | Puts the profile inside a top-level one. Change it and move the working folder yourself; the vault folder is then moved for you. |
 | `icon`, `color` | A [Lucide](https://lucide.dev) name and a [Catppuccin](https://catppuccin.com) name, set on the vault folder through the [Iconic](https://github.com/gfxholo/iconic) plugin when you have it. |
 | `vault = false` | The profile keeps its notes in its working folder. |
 | `about`, `until` | Nothing: they are for the programs that read your list. |
@@ -50,6 +50,9 @@ The plugin refuses, before it changes anything, when:
 - `drive` is declared and not mounted, since its folder is renamed first;
 - the new name is taken;
 - the vault is a git repository with uncommitted changes.
+
+The links in the working folder are the only record of the old name. A profile without a working
+folder is renamed in Obsidian and on the Drive first, and in the list after.
 
 Afterwards it lists links that broke, and files that still spell out the old path, such as a query
 in a plugin's settings.

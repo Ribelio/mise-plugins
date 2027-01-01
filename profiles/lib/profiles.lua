@@ -8,7 +8,7 @@ local runner = require("command")
 ---@field name string The declared name
 ---@field parent? Profile
 ---@field folder string
----@field vault? string Where the vault folder belongs; nil with `vault = false`
+---@field vault? string Where the vault folder belongs, without symlinks; nil with `vault = false`
 ---@field has_folder boolean
 ---@field current? string The vault folder the profile has now
 ---@field note string What the profile.md shortcut points at, or empty
@@ -136,6 +136,7 @@ local function inspect(list)
         "reading the profile folders",
         [[printf '%s\n' "$LIST" | while IFS="$(printf '\t')" read -r slug folder vault; do
             dir=; note=
+            [ -z "$vault" ] || vault=$(realpath -m -- "$vault")
             [ -d "$folder" ] && has=1 || has=0
             if [ "$has" = 0 ]; then
                 [ -d "$vault" ] && dir=$vault
@@ -143,17 +144,18 @@ local function inspect(list)
                 dir=$(realpath "$folder/vault")
             fi
             [ -L "$folder/profile.md" ] && [ -e "$folder/profile.md" ] && note=$(readlink "$folder/profile.md")
-            printf '%s\t%s\t%s\t%s\n' "$slug" "$has" "$dir" "$note"
+            printf '%s\t%s\t%s\t%s\t%s\n' "$slug" "$has" "$vault" "$dir" "$note"
         done]],
         { env = { LIST = table.concat(lines, "\n") } }
     )
     local seen = {}
-    for slug, has, dir, note in out:gmatch("([^\t\n]*)\t([^\t\n]*)\t([^\t\n]*)\t([^\n]*)") do
-        seen[slug] = { has = has == "1", dir = dir ~= "" and dir or nil, note = note }
+    for slug, has, vault, dir, note in out:gmatch("([^\t\n]*)\t([^\t\n]*)\t([^\t\n]*)\t([^\t\n]*)\t([^\n]*)") do
+        seen[slug] = { has = has == "1", vault = vault, dir = dir ~= "" and dir or nil, note = note }
     end
     for _, p in ipairs(list) do
         p.has_folder = seen[p.slug].has
-        p.current = seen[p.slug].dir
+        p.vault = p.vault and seen[p.slug].vault
+        p.current = p.vault and seen[p.slug].dir
         p.note = seen[p.slug].note
     end
 end
@@ -164,7 +166,7 @@ end
 ---@return table<string, string> places
 local function load()
     local entries, places = declared()
-    local list, by_slug = {}, {}
+    local list, by_slug, taken = {}, {}, {}
     local function home(path)
         return (path:gsub("^~/", os.getenv("HOME") .. "/"):gsub("/+$", ""))
     end
@@ -195,6 +197,11 @@ local function load()
             folder = home((places.folder:gsub("{([%w_]+)}", values))),
             vault = e.vault ~= false and home((places.vault:gsub("{([%w_]+)}", values))) or nil,
         }
+        local spot = places.drive and p.name or p.vault or p.folder -- the Drive has no folders inside folders
+        if taken[spot] then
+            fail(slug .. " and " .. taken[spot] .. " would share one folder; give them different names")
+        end
+        taken[spot] = slug
         by_slug[slug] = p
         table.insert(list, p)
         return p
@@ -217,12 +224,12 @@ local function base(path)
     return path:match("([^/]+)$")
 end
 
----The mount point that holds the Drive folders, or nil while nothing is mounted there.
+---The mount point that holds the Drive folders, or nil while it is not mounted or does not answer.
 ---@param places table<string, string>
 ---@return string?
 local function drive_root(places)
     local root = (places.drive or ""):gsub("^~/", os.getenv("HOME") .. "/"):gsub("/{name}/?$", "")
-    return runner.try('mountpoint -q "$D"', { D = root }) and root or nil
+    return runner.try('mountpoint -q "$D" && timeout -k 1 10 ls "$D"', { D = root }) and root or nil
 end
 
 ---Warn, since a difference that no write can settle would fail every `mise bootstrap`.
@@ -242,7 +249,7 @@ local function warn_strays(drive, list)
     end
 end
 
----The name on disk: nil while a shortcut is missing or wrong.
+---The name on disk: nil while a shortcut is missing or wrong, the whole path while the folder is in the wrong place.
 ---@param p Profile
 ---@return string?
 local function current_name(p)
@@ -253,7 +260,8 @@ local function current_name(p)
     if p.has_folder and p.note ~= "vault/" .. name .. ".md" then
         return nil
     end
-    return name
+    local parent = p.parent and p.parent.current or p.vault:match("^(.*)/")
+    return p.current == parent .. "/" .. name and name or p.current
 end
 
 ---Iconic's icons by path in the vault, or nil without the plugin.
@@ -294,7 +302,7 @@ function M.read(keys, values)
         if p and not FIELDS[field] then
             fail("unknown field " .. key)
         elseif not p and key ~= "folder" and key ~= "vault" and key ~= "drive" then
-            fail("unknown key " .. key)
+            fail("unknown key " .. key .. "; keep every profile in one file, under a key of a-z, 0-9, - and _")
         end
         local vault = p and p.vault
         if vault and field == "name" then
@@ -387,13 +395,13 @@ function M.write(changes)
                 if not (runner.try('[ -d "$D" ]', { D = dir })) then
                     fail(p.slug .. ": no vault folder " .. dir .. "; make or rename it in Obsidian")
                 end
-            elseif base(from) ~= p.name then
+            elseif from ~= p.vault then
                 renames = true
                 if runner.try('[ -e "$D" ]', { D = p.vault }) then
                     fail(p.slug .. ": cannot rename " .. from .. ", " .. p.vault .. " already exists")
                 end
                 local env = { D = drive, OLD = base(from), NEW = p.name }
-                if drive and runner.try('[ -d "$D/$OLD" ] && [ -e "$D/$NEW" ]', env) then
+                if drive and runner.try('[ "$OLD" != "$NEW" ] && [ -d "$D/$OLD" ] && [ -e "$D/$NEW" ]', env) then
                     fail(p.slug .. ": cannot rename its Drive folder, " .. drive .. "/" .. p.name .. " already exists")
                 end
             end
@@ -401,7 +409,7 @@ function M.write(changes)
     end
     if renames then
         if places.drive and not drive then
-            fail(places.drive .. " is not mounted; its folder is renamed with the vault's")
+            fail(places.drive .. " is not mounted or does not answer; its folder is renamed with the vault's")
         end
         if not obsidian.is_open() then
             fail("Obsidian is closed; it has to do the rename so that links follow")
@@ -412,16 +420,17 @@ function M.write(changes)
         end
     end
 
-    local moved = {}
+    local moved = {} -- new vault folder by old one
     for _, p in ipairs(list) do
-        local carried = p.parent and moved[p.parent.slug]
-        if names[p.slug] or carried then
-            local from = p.current
-            if from and carried then
-                from = p.parent.vault .. "/" .. base(from)
+        local from = p.current
+        for old, new in pairs(moved) do
+            if from and from:sub(1, #old + 1) == old .. "/" then
+                from = new .. from:sub(#old + 1)
             end
-            if from and base(from) ~= p.name then
-                if drive then
+        end
+        if names[p.slug] or from ~= p.current then
+            if from and from ~= p.vault then
+                if drive and base(from) ~= p.name then
                     -- Before the vault, whose folder is what remembers the old name if this run stops here.
                     local env = { D = drive, OLD = base(from), NEW = p.name }
                     runner.run("Drive rename", '[ ! -d "$D/$OLD" ] || mv -T -- "$D/$OLD" "$D/$NEW"', { env = env })
@@ -429,7 +438,7 @@ function M.write(changes)
                 for _, step in ipairs(rename(root, from, p)) do
                     table.insert(steps, step)
                 end
-                moved[p.slug] = true
+                moved[p.current] = p.vault
             end
             if p.has_folder and (names[p.slug] or from) then
                 link(p)

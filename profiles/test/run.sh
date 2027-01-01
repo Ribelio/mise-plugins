@@ -98,6 +98,34 @@ m apply; is "$rc" 0
 is "$(readlink "$HOME/P/music/tuna/vault")" ../../../Vault/L/Sound/Band
 [ -e "$HOME/P/music/tuna/profile.md" ] || fail "the child's note shortcut is broken"
 
+# tuna_to_books: list Tuna inside Books, with its working folder already moved there.
+tuna_to_books() {
+    ln -s ../../Vault/L/Books "$HOME/P/books/vault"; ln -s vault/Books.md "$HOME/P/books/profile.md"
+    mv "$HOME/P/music/tuna" "$HOME/P/books/tuna"
+    list "$1" Tuna "books = { name = \"$2\" }"; sed -i 's/in = "music"/in = "books"/' "$HOME/mise.toml"
+}
+
+fresh "a profile put inside another one takes its vault folder along, and its Drive folder stays"
+with_drive; tuna_to_books Music Books
+m status --missing; is "$rc" 1; has '/L/Music/Tuna'
+m apply; is "$rc" 0
+is "$(readlink "$HOME/P/books/tuna/vault")" ../../../Vault/L/Books/Tuna
+[ -e "$HOME/P/books/tuna/profile.md" ] && [ -d "$HOME/Drive/Tuna" ] || fail "the note or the Drive folder is lost"
+in_order
+
+fresh "a profile put inside another one while both parents are renamed"
+tuna_to_books Sound Shelf; m apply; is "$rc" 0
+is "$(readlink "$HOME/P/books/tuna/vault")" ../../../Vault/L/Shelf/Tuna
+[ -e "$HOME/P/books/tuna/profile.md" ] || fail "the note shortcut is broken"
+m apply; in_order # fake-obsidian leaves the icon at the old path
+
+fresh "a vault behind a symlink"
+mkdir "$HOME/real"; mv "$HOME/Vault" "$HOME/real/Vault"; ln -s real/Vault "$HOME/Vault"
+rm "$HOME/P/music/vault" "$HOME/P/music/tuna/vault"
+ln -s ../../Vault/L/Music "$HOME/P/music/vault"; ln -s ../../../Vault/L/Music/Tuna "$HOME/P/music/tuna/vault"
+in_order
+list Sound Tuna; m apply; is "$rc" 0; has "L/Music is now L/Sound"; m apply; in_order
+
 fresh "a file that spells out the old path is named after a rename"
 echo '{"q":"L/Music/Songs"}' > "$HOME/Vault/.obsidian/views.json"
 git -C "$HOME/Vault" add -A; git -C "$HOME/Vault" commit -qm y
@@ -142,6 +170,10 @@ with_drive; mkdir "$HOME/Drive/Old"; rm "$HOME/mounted"; in_order
 case "$out" in *"matches no profile"*) fail "an unmounted Drive was checked" ;; esac
 list Sound Tuna; m apply; refused "is not mounted"; [ -d "$HOME/Drive/Music" ] || fail "the Drive changed"
 
+fresh "a Drive that does not answer is not checked, and stops a rename"
+with_drive; chmod 000 "$HOME/Drive"; in_order
+list Sound Tuna; m apply; refused "does not answer"; chmod 755 "$HOME/Drive"
+
 fresh "no rename onto a Drive folder that is taken"
 with_drive; mkdir "$HOME/Drive/Sound"; list Sound Tuna; m apply; refused "already exists"
 [ -d "$HOME/Drive/Music" ] || fail "the Drive changed"
@@ -150,6 +182,11 @@ fresh "mistakes in the list are named"
 list Music Tuna 'x = { name = "X", in = "nobody" }'; m status; has "x: \`in\` must name a top-level profile"
 list Music Tuna 'x = { icon = "book" }'; m status; has "x: give it a \`name\`"
 list Music Tuna 'x = { name = "Money", colour = "sky" }'; m status; has "unknown field profile.x.colour"
+list Music Tuna 'x = { name = "Music" }'; m status; has "x and music would share one folder"
+list Music Music; m status; is "$rc" 0
+drive='drive = "~/Drive/{name}/"'; list Music Music; m status; has "would share one folder"; drive=
+list Music Tuna; printf '[bootstrap.settings.profiles.profile]\nx = { name = "Money" }\n' > "$HOME/mise.local.toml"
+m status; has "keep every profile in one file"
 
 if [ "$failures" -ne 0 ]; then echo "$failures assertion(s) failed" >&2; exit 1; fi
 echo "all tests passed"

@@ -251,16 +251,20 @@ end
 
 ---@param changes SettingsChange[]
 function M.write(changes)
+    phone.check()
     local manifest = phone.manifest(phone.shell("getprop ro.product.cpu.abi"))
     local android = manifest.android
     local keep, private, roles, engine_needed = {}, {}, {}, false
     for _, change in ipairs(changes) do
         local key, to = change.key, change.to
         local family, rest = key:match("^([^.]+)%.(.+)$")
-        engine_needed = engine_needed or (family ~= "keep-on" and family ~= "private-space-off" and family ~= "roles")
         if family == "settings" then
             local namespace, setting = rest:match("^([^.]+)%.(.+)$")
+            if namespace ~= "global" and namespace ~= "secure" and namespace ~= "system" then
+                phone.fail("unknown key " .. key .. "; the README lists them")
+            end
             android.settings[namespace][setting] = setting_text(key, to)
+            engine_needed = true
         elseif family == "roles" then
             roles[rest] = to
         elseif family == "permissions" then
@@ -268,14 +272,19 @@ function M.write(changes)
             local entry = android.permissions[to] or json.decode('{"grant":[],"revoke":[],"flags":{}}')
             table.insert(entry.grant, "android.permission." .. rest:match("^[^.]+"))
             android.permissions[to] = entry
+            engine_needed = true
         elseif family == "off" then
             table.insert(android.disabled, to)
+            engine_needed = true
         elseif family == "keep-on" then
             table.insert(keep, to)
         elseif family == "battery-unrestricted" then
             table.insert(android.deviceidleExempt, to)
+            engine_needed = true
         elseif family == "private-space-off" then
             table.insert(private, to)
+        else
+            phone.fail("unknown key " .. key .. "; the README lists them")
         end
     end
 

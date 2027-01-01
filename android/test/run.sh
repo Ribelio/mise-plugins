@@ -273,6 +273,18 @@ release app-v1.2.10-arm32.apk app-v1.2.10-arm64.apk app-v1.2.10.apk
 out=$(set_up arm64-v8a "github:o/r#app-v+([0-9.]).apk")
 picks app-v1.2.10.apk
 
+# extglob alternation and negation pick a single matching release file.
+release app-arm32.apk app-universal.apk app-debug.apk
+out=$(set_up arm64-v8a "github:o/r#app-@(arm64|universal).apk")
+picks app-universal.apk
+out=$(set_up arm64-v8a "github:o/r#app-!(arm32|debug).apk")
+picks app-universal.apk
+
+# adb-without-pull blocks pull regardless of argument position.
+if "$plugin/bin/adb-without-pull" pull /data/app/base.apk "$root/out.apk" 2>/dev/null; then false; fi
+if "$plugin/bin/adb-without-pull" -s fake pull /data/app/base.apk "$root/out.apk" 2>/dev/null; then false; fi
+[ ! -e "$FAKE_PHONE/pulls.log" ]
+
 # a pattern that matches several files or none, and a source that cannot be read, are refused.
 for source in 'github:o/r#*.apk' 'github:o/r#nothing'; do
   if out=$(set_up arm64-v8a "$source"); then false; fi

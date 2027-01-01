@@ -228,7 +228,10 @@ end
 ---@param places table<string, string>
 ---@return string?
 local function drive_root(places)
-    local root = (places.drive or ""):gsub("^~/", os.getenv("HOME") .. "/"):gsub("/{name}/?$", "")
+    if not places.drive or places.drive == "" then
+        return nil
+    end
+    local root = places.drive:gsub("^~/", os.getenv("HOME") .. "/"):gsub("/{name}/?$", "")
     return runner.try('mountpoint -q "$D" && timeout -k 1 10 ls "$D"', { D = root }) and root or nil
 end
 
@@ -288,6 +291,9 @@ end
 ---@param values table<string, SettingValue>
 ---@return table<string, SettingValue>
 function M.read(keys, values)
+    if not values then
+        fail("this mise version does not pass ctx.declared; upgrade mise")
+    end
     local list, by_slug, places = load()
     local root = vault_root(list)
     local shown = icons(root)

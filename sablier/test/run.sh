@@ -344,6 +344,18 @@ case_group_not_in_project_is_a_loud_error() {
   finish
 }
 
+case_upgrade_group_not_in_project_fails() {
+  stack
+  config media
+  add_container old-media-1 elsewhere media exited
+  m bootstrap packages upgrade sablier:media
+  [ "$rc" != 0 ] || die "upgrade of a group the project does not define should fail"
+  has "$out" "the compose project in $PROJECT has no service labelled sablier.enable=true and sablier.group=media"
+  has "$out" 'declare "sablier:media" in the mise.toml of the stack that defines it'
+  eq "$(mutating_calls)" ""
+  finish
+}
+
 case_failing_create_is_reported() {
   stack
   config college
@@ -593,6 +605,47 @@ case_monorepo_unknown_group_fails() {
   has "$out" "no compose file in $PROJECT or above it"
   has "$out" "sablier.group=ghost"
   eq "$(mutating_calls)" ""
+  finish
+}
+
+case_monorepo_nested_root_without_config_roots_falls_through() {
+  write_stack "$PROJECT/stacks/study" study '{
+    "anki": {"labels": {"sablier.enable": "true", "sablier.group": "college"}}
+  }'
+  monorepo_config college
+  mkdir -p "$PROJECT/sub"
+  cat >"$PROJECT/sub/mise.toml" <<'TOML'
+monorepo_root = true
+
+[bootstrap.packages]
+"sablier:college" = "latest"
+TOML
+  (cd "$PROJECT/stacks/study" && docker compose up --no-start --no-deps anki >/dev/null) || die "could not create anki"
+  : >"$DOCKER_FAKE_LOG"
+  out=$(cd "$PROJECT/sub" && mise bootstrap packages status 2>&1)
+  rc=$?
+  eq "$rc" 0
+  has "$out" "college"
+  has "$out" "1/1 containers"
+  finish
+}
+
+case_monorepo_double_star_config_roots_errors() {
+  write_stack "$PROJECT/stacks/study" study '{
+    "anki": {"labels": {"sablier.enable": "true", "sablier.group": "college"}}
+  }'
+  cat >"$PROJECT/mise.toml" <<'TOML'
+monorepo_root = true
+
+[monorepo]
+config_roots = ["stacks/**/"]
+
+[bootstrap.packages]
+"sablier:college" = "latest"
+TOML
+  m bootstrap packages status
+  [ "$rc" != 0 ] || die "status with '**' in config_roots should fail"
+  has "$out" "stacks/**/"
   finish
 }
 

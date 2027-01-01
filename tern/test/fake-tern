@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Fake tern for tern's isolated-mise test suite.
+set -euo pipefail
+
+[ -n "${TERN_FAKE_LOG:-}" ] && printf '%s\n' "$*" >>"$TERN_FAKE_LOG"
+
+[ "${1:-}" = "plugin" ] || { echo "fake-tern: unexpected command: $*" >&2; exit 1; }
+case "${2:-}" in
+  dir)
+    printf '%s\n' "$TERN_FAKE_PLUGIN_DIR"
+    ;;
+  link)
+    mkdir -p "$TERN_FAKE_PLUGIN_DIR"
+    name="${TERN_FAKE_LINK_NAME:-widget}"
+    printf '%s\n' "${3:?missing dir}" >"$TERN_FAKE_PLUGIN_DIR/$name.path"
+    ;;
+  unlink)
+    rm -f "$TERN_FAKE_PLUGIN_DIR/${3:?missing name}.path"
+    ;;
+  *)
+    echo "fake-tern: unexpected plugin subcommand: $*" >&2
+    exit 1
+    ;;
+esac

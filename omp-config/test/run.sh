@@ -281,6 +281,22 @@ EOT
         'config set -- retry.fallbackChains {"empty-chain":[]}'
 }
 
+test_record_merge_preserves_untouched_empty_list() {
+    local defs
+    defs="$(jq -c '. + {
+        "retry.fallbackChains": {"type":"record","default":{}}
+    }' "$plugin_dir/test/defs.json")"
+    new_case '{"retry.fallbackChains":{"keep-empty":[],"other":["old"]}}' "$defs" <<'EOT'
+[bootstrap.settings.omp-config."retry.fallbackChains"]
+other = ["new"]
+EOT
+    m bootstrap settings apply omp-config
+    assert_rc 0
+    assert_sets 'config set -- retry.fallbackChains {"keep-empty":[],"other":["new"]}'
+    assert_calls_from_home
+    assert_global '{"retry.fallbackChains":{"keep-empty":[],"other":["new"]}}'
+}
+
 test_unwritable_values_are_refused() {
     new_case '{"auth.broker.token":"s3cret","modelRoles":{"default":"a"}}' "$(jq -c '. + {
         "modelRoles": {"type":"record","default":{}},
@@ -343,6 +359,7 @@ run_test test_declared_default_settles
 run_test test_awkward_values_round_trip
 run_test test_unknown_key_errors
 run_test test_record_entries_merge_and_preserve_undeclared
+run_test test_record_merge_preserves_untouched_empty_list
 run_test test_unwritable_values_are_refused
 run_test test_experimental_off_reports_the_gate
 run_test test_missing_omp_reports_the_plugin_cannot_run

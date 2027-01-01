@@ -31,8 +31,11 @@ local function digest(hex)
     local path = phone.temp_file((hex:gsub("%x%x", function(byte)
         return string.char(tonumber(byte, 16))
     end)))
-    local sum = checksum.digest(path, "sha256")
+    local ok, sum = pcall(checksum.digest, path, "sha256")
     os.remove(path)
+    if not ok then
+        error(sum, 0)
+    end
     return sum
 end
 

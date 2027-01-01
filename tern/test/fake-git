@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Fake git for tern's isolated-mise test suite.
+set -euo pipefail
+
+[ -n "${GIT_FAKE_LOG:-}" ] && printf '%s\n' "$*" >>"$GIT_FAKE_LOG"
+
+if [ "${1:-}" = "-C" ]; then
+  shift 2
+fi
+
+case "${1:-}" in
+  init | remote | fetch)
+    exit 0
+    ;;
+  archive)
+    stage=$(mktemp -d)
+    trap 'rm -rf "$stage"' EXIT
+    printf 'fake tern plugin (%s)\n' "${2:-}" >"$stage/plugin.txt"
+    tar -c -C "$stage" .
+    ;;
+  *)
+    echo "fake-git: unexpected command: $*" >&2
+    exit 1
+    ;;
+esac

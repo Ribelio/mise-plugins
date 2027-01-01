@@ -44,6 +44,7 @@ end
 
 ---@param args string Extra flags after `omp config list --json` (empty or `" --scope global"`)
 ---@return table<string, table>
+---@return string raw
 local function list_json(args)
     local label = "omp config list --json" .. args
     local out = run(label, label)
@@ -51,7 +52,7 @@ local function list_json(args)
     if not ok or type(data) ~= "table" then
         error("omp-config: `" .. label .. "` did not print a JSON object", 0)
     end
-    return data
+    return data, out
 end
 
 ---@param key string
@@ -200,6 +201,116 @@ local function validate_record_entry_value(key, value)
     error("omp-config: " .. key .. " must be a boolean, number, string or list of those", 0)
 end
 
+---@param s string
+---@param pos number
+---@return number
+local function skip_ws(s, pos)
+    return s:match("^[ \t\r\n]*()", pos)
+end
+
+---@param s string
+---@param pos number
+---@return number|nil
+local function scan_string(s, pos)
+    local i = pos + 1
+    while i <= #s do
+        local b = s:byte(i)
+        if b == 34 then
+            return i + 1
+        end
+        i = i + (b == 92 and 2 or 1)
+    end
+    return nil
+end
+
+---@param s string
+---@param pos number
+---@param on_member? fun(key: string, val_pos: number): boolean?
+---@return number|nil
+local function scan_value(s, pos, on_member)
+    local p = skip_ws(s, pos)
+    local b = s:byte(p)
+    if not b then
+        return nil
+    elseif b == 34 then
+        return scan_string(s, p)
+    elseif b ~= 123 and b ~= 91 then
+        return s:match("^[^ \t\r\n,%]}]+()", p)
+    end
+    local close = b == 123 and 125 or 93
+    p = skip_ws(s, p + 1)
+    if s:byte(p) == close then
+        return p + 1
+    end
+    while true do
+        local val_pos = p
+        if b == 123 then
+            if s:byte(p) ~= 34 then
+                return nil
+            end
+            local key_end = scan_string(s, p)
+            if not key_end then
+                return nil
+            end
+            local key = on_member and json.decode(s:sub(p, key_end - 1)) or nil
+            p = skip_ws(s, key_end)
+            if s:byte(p) ~= 58 then
+                return nil
+            end
+            val_pos = skip_ws(s, p + 1)
+            if on_member and type(key) == "string" and on_member(key, val_pos) then
+                return val_pos
+            end
+        end
+        local next_p = scan_value(s, val_pos)
+        if not next_p then
+            return nil
+        end
+        p = skip_ws(s, next_p)
+        local sep = s:byte(p)
+        if sep == close then
+            return p + 1
+        elseif sep ~= 44 then
+            return nil
+        end
+        p = skip_ws(s, p + 1)
+    end
+end
+
+---Find keys inside `raw[record_key].value` whose JSON value is an empty array `[]`.
+---Lua's json.decode turns both `[]` and `{}` into `{}`; scanning the raw JSON preserves the distinction.
+---@param raw string
+---@param record_key string
+---@return table<string, boolean>
+local function find_empty_list_entries(raw, record_key)
+    local empty_lists = {}
+    local record_pos, val_pos
+    scan_value(raw, 1, function(k, vp)
+        if k == record_key then
+            record_pos = vp
+            return true
+        end
+    end)
+    if not record_pos then
+        return empty_lists
+    end
+    scan_value(raw, record_pos, function(k, vp)
+        if k == "value" then
+            val_pos = vp
+            return true
+        end
+    end)
+    if not val_pos or raw:byte(val_pos) ~= 123 then
+        return empty_lists
+    end
+    scan_value(raw, val_pos, function(k, vp)
+        if raw:byte(vp) == 91 and raw:byte(skip_ws(raw, vp + 1)) == 93 then
+            empty_lists[k] = true
+        end
+    end)
+    return empty_lists
+end
+
 ---Encode a record table as a JSON object with sorted keys for deterministic output.
 ---`empty_lists` marks keys whose empty Lua table `{}` must serialize as `[]` rather than `{}`.
 ---@param record table<string, any>
@@ -247,7 +358,7 @@ function M.write_all(changes)
     end
     local defs = list_json("")
     local null = json.decode("null")
-    local global
+    local global, global_raw
     local written_records = {}
 
     for i, change in ipairs(changes) do
@@ -262,7 +373,7 @@ function M.write_all(changes)
                 if not written_records[record_key] then
                     written_records[record_key] = true
                     if not global then
-                        global = list_json(" --scope global")
+                        global, global_raw = list_json(" --scope global")
                     end
                     local global_record = global[record_key]
                     if record_def.redacted or (type(global_record) == "table" and global_record.redacted) then
@@ -281,7 +392,7 @@ function M.write_all(changes)
                             end
                         end
                     end
-                    local empty_lists = {}
+                    local empty_lists = find_empty_list_entries(global_raw, record_key)
                     for j = i, #changes do
                         local c = changes[j]
                         local rk, ek = resolve_record_entry(c.key, defs)
@@ -309,13 +420,6 @@ function M.write_all(changes)
             end
         end
     end
-end
-
----Set one key in the global config.yml with `omp config set`.
----@param key string
----@param value SettingValue
-function M.write(key, value)
-    M.write_all({ { key = key, to = value } })
 end
 
 return M

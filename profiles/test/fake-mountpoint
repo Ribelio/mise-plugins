@@ -1,2 +1,3 @@
 #!/bin/sh
+[ -n "${MOUNTPOINT_LOG:-}" ] && echo "mountpoint $*" >> "$MOUNTPOINT_LOG"
 [ -e "$HOME/mounted" ]

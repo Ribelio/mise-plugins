@@ -44,22 +44,18 @@ local function parent_dir(path)
     return dir
 end
 
+local CONFIG_SUFFIXES = { "/.config/mise", "/.mise", "/.config" }
+
 ---The project root a mise config file belongs to (e.g. `/a/.mise/config.toml` -> `/a`).
 ---@param config_path string
 ---@return string
 local function config_root_of(config_path)
     local dir = parent_dir(config_path)
-    local base = dir:match("^(.*)/%.mise$")
-    if base then
-        return base == "" and "/" or base
-    end
-    base = dir:match("^(.*)/%.config/mise$")
-    if base then
-        return base == "" and "/" or base
-    end
-    base = dir:match("^(.*)/%.config$")
-    if base then
-        return base == "" and "/" or base
+    for _, suffix in ipairs(CONFIG_SUFFIXES) do
+        if dir:sub(-#suffix) == suffix then
+            local base = dir:sub(1, -#suffix - 1)
+            return base == "" and "/" or base
+        end
     end
     return dir
 end
@@ -141,43 +137,51 @@ function M.monorepo_compose_dirs(start)
             or mise_config_get(start, c.path, "experimental_monorepo_root") == "true"
         if is_root then
             local raw_roots = mise_config_get(start, c.path, "monorepo.config_roots")
-            if not raw_roots then
-                return nil, nil
+            local roots_ok, patterns = false, nil
+            if raw_roots then
+                roots_ok, patterns = pcall(json.decode, raw_roots)
             end
-            local roots_ok, patterns = pcall(json.decode, raw_roots)
-            if not roots_ok or type(patterns) ~= "table" then
-                return nil, nil
-            end
-            local seen, dirs = {}, {}
-            for _, pat in ipairs(patterns) do
-                if type(pat) == "string" then
-                    local clean = pat:gsub("/+$", ""):gsub("^%./+", "")
-                    local bad = clean == ""
-                        or clean:sub(1, 1) == "/"
-                        or clean:find("%*%*") ~= nil
-                        or clean == ".."
-                        or clean:match("^%.%./") ~= nil
-                        or clean:match("/%.%./") ~= nil
-                        or clean:match("/%.%.$") ~= nil
-                    if not bad then
-                        local g_ok, matches = pcall(file.glob, file.join_path(c.root, clean))
-                        if g_ok and type(matches) == "table" then
-                            for _, m in ipairs(matches) do
-                                local dir = m:gsub("/+$", "")
-                                if not seen[dir] then
-                                    local st = file.stat(dir)
-                                    if st and st.is_dir and has_compose_file(dir) then
-                                        seen[dir] = true
-                                        table.insert(dirs, dir)
+            if roots_ok and type(patterns) == "table" then
+                local seen, dirs = {}, {}
+                for _, pat in ipairs(patterns) do
+                    if type(pat) == "string" then
+                        local clean = pat:gsub("/+$", ""):gsub("^%./+", "")
+                        if clean:find("%*%*") ~= nil then
+                            error(
+                                "unsupported '**' glob in [monorepo].config_roots of "
+                                    .. c.path
+                                    .. ": "
+                                    .. pat
+                                    .. " (use single-segment '*' patterns instead)",
+                                0
+                            )
+                        end
+                        local bad = clean == ""
+                            or clean:sub(1, 1) == "/"
+                            or clean == ".."
+                            or clean:match("^%.%./") ~= nil
+                            or clean:match("/%.%./") ~= nil
+                            or clean:match("/%.%.$") ~= nil
+                        if not bad then
+                            local g_ok, matches = pcall(file.glob, file.join_path(c.root, clean))
+                            if g_ok and type(matches) == "table" then
+                                for _, m in ipairs(matches) do
+                                    local dir = m:gsub("/+$", "")
+                                    if not seen[dir] then
+                                        local st = file.stat(dir)
+                                        if st and st.is_dir and has_compose_file(dir) then
+                                            seen[dir] = true
+                                            table.insert(dirs, dir)
+                                        end
                                     end
                                 end
                             end
                         end
                     end
                 end
+                table.sort(dirs)
+                return dirs, c.root
             end
-            table.sort(dirs)
-            return dirs, c.root
         end
     end
     return nil, nil
@@ -272,10 +276,10 @@ function Resolver:compare(p, group_name)
         p.hashes = self.docker.hashes(p.dir)
         self.hashed[p.dir] = true
     end
-    local containers = self.containers_cache[p.name]
+    local containers = self.containers_cache[p.dir]
     if not containers then
         containers = self.docker.containers(p.name)
-        self.containers_cache[p.name] = containers
+        self.containers_cache[p.dir] = containers
     end
     return group.compare(p, containers, group_name)
 end

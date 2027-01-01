@@ -2,8 +2,14 @@
 function PLUGIN:BackendUninstall(ctx)
     require("cmd").exec(
         [[
-        link=$(grep -lxF "$DIR" "$(tern plugin dir)"/*.path) || exit 0
-        tern plugin unlink "$(basename "$link" .path)"
+        set -euo pipefail
+        dir=$(tern plugin dir)
+        shopt -s nullglob
+        for link in "$dir"/*.path; do
+            if grep -qxF "$DIR" "$link"; then
+                tern plugin unlink "$(basename "$link" .path)"
+            fi
+        done
         ]],
         { shell = { "bash", "-c" }, env = { DIR = ctx.install_path } }
     )

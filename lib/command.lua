@@ -1,4 +1,4 @@
--- Runs programs for the hooks. One file for all five plugins, linked into each one's lib/: mise
+-- Runs programs for the hooks. One file for every plugin, linked into each one's lib/: mise
 -- clones the whole repository for a plugin, so the link holds in an install too.
 local cmd = require("cmd")
 

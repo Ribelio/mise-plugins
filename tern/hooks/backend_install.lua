@@ -4,7 +4,11 @@ function PLUGIN:BackendInstall(ctx)
         [[
         set -euo pipefail
         IFS=/ read -r owner repo path <<<"$TOOL"
-        commit=$(gh api "repos/$owner/$repo/commits?per_page=1&path=$path&until=$DATE" --jq '.[0].sha')
+        commit=$(gh api -X GET "repos/$owner/$repo/commits" -f per_page=1 -f path="$path" -f until="$DATE" -q '.[0].sha')
+        if [ -z "$commit" ] || [ "$commit" = "null" ]; then
+            echo "tern: no commit found for $TOOL at $DATE" >&2
+            exit 1
+        fi
         clone=$(mktemp -d)
         trap 'rm -rf "$clone"' EXIT
         git -C "$clone" init -q

@@ -8,7 +8,6 @@ local checksum = require("checksum")
 local cmd = require("cmd")
 local command = require("command")
 local file = require("file")
-local glob = require("glob")
 local http = require("http")
 local json = require("json")
 local log = require("log")
@@ -40,12 +39,19 @@ local function print_lines(text)
     end
 end
 
+---@type string[]?
+local cached_config_files
+
 ---@return string[] paths The loaded mise files, highest precedence first
 local function config_files()
+    if cached_config_files then
+        return cached_config_files
+    end
     local paths = {}
     for _, config in ipairs(json.decode(command.run("`mise config ls`", "mise config ls --json"))) do
         table.insert(paths, config.path)
     end
+    cached_config_files = paths
     return paths
 end
 
@@ -57,11 +63,18 @@ local function declared_source(name)
     for _, path in ipairs(config_files()) do
         for _, field in ipairs({ key .. ".version", key }) do
             local ok, out = pcall(cmd.exec, 'mise config get -f "$FILE" "$KEY"', { env = { FILE = path, KEY = field } })
-            if ok then
+            if ok and out:match("%S") then
                 return (out:gsub("%s+$", ""))
             end
         end
     end
+end
+
+---@param pattern string
+---@param name string
+---@return boolean
+local function glob_matches(pattern, name)
+    return (pcall(cmd.exec, [=[bash -O extglob -c '[[ $NAME == $PAT ]]']=], { env = { NAME = name, PAT = pattern } }))
 end
 
 ---@param source string
@@ -215,7 +228,7 @@ local function pin_arguments(app, pinned)
     end
     local urls = {}
     for _, asset in ipairs(release.assets) do
-        if glob.matches(pattern, asset.name) then
+        if glob_matches(pattern, asset.name) then
             table.insert(urls, asset.browser_download_url)
         end
     end
@@ -278,6 +291,9 @@ end
 ---@param entry table
 ---@return string
 local function fetch(name, entry)
+    if type(entry.sha256) ~= "string" or entry.sha256 == "" then
+        phone.fail(name .. " in " .. lock_path() .. " is missing sha256")
+    end
     local cache = os.getenv("XDG_CACHE_HOME")
     if not cache or cache == "" then
         cache = os.getenv("HOME") .. "/.cache"

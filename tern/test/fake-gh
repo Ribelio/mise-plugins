@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Fake gh for tern's isolated-mise test suite.
+set -euo pipefail
+
+[ -n "${GH_FAKE_LOG:-}" ] && printf '%s\n' "$*" >>"$GH_FAKE_LOG"
+
+[ "${1:-}" = "api" ] || { echo "fake-gh: unexpected command: $*" >&2; exit 1; }
+shift
+
+case "$*" in
+  *per_page=100*)
+    printf '%s\n' "2026-12-25T00:24:27Z" "2026-12-26T12:00:00Z"
+    ;;
+  *"-X GET"*"-f per_page=1"*)
+    if [ "${GH_FAKE_COMMIT+set}" = "set" ]; then
+      printf '%s\n' "$GH_FAKE_COMMIT"
+    else
+      printf '%s\n' "deadbeef1234"
+    fi
+    ;;
+  *)
+    echo "fake-gh: unexpected api args: $*" >&2
+    exit 1
+    ;;
+esac

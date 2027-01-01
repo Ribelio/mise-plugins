@@ -222,11 +222,28 @@ out=$(mise bootstrap settings status --missing android-config 2>&1)
 out=$(apply)
 [ "$(writes)" = 5 ]
 
-# no phone: said in words, with adb's reason.
+# system namespace settings read and write cleanly.
+config <<'TOML'
+[bootstrap.settings.android-config.settings]
+system.screen_off_timeout = 60000
+TOML
+out=$(apply)
+[ "$(writes)" = 1 ]
+[ "$(cat "$FAKE_PHONE/setting.system.screen_off_timeout")" = 60000 ]
+out=$(mise bootstrap settings status --missing android-config 2>&1)
+out=$(apply)
+[ "$(writes)" = 1 ]
+
+# no phone: said in words, with adb's reason, on both status and apply.
+: >"$FAKE_PHONE/calls.log"
 touch "$FAKE_PHONE/unplugged"
 if out=$(mise bootstrap settings status android-config 2>&1); then false; fi
 has "$out" "no answer from the phone: device 'fake' not found"
 has "$out" "Is it plugged in"
+if out=$(apply); then false; fi
+has "$out" "no answer from the phone: device 'fake' not found"
+has "$out" "Is it plugged in"
+[ "$(writes)" = 0 ]
 rm "$FAKE_PHONE/unplugged"
 
 # mistakes are refused before anything is written.
@@ -247,7 +264,7 @@ TOML
   has "$out" "off.Mistake must be a package"
   [ "$(writes)" = 0 ]
 done
-for unknown in 'drak_mode = true' 'apps."org.app/enabled" = false'; do
+for unknown in 'drak_mode = true' 'apps."org.app/enabled" = false' 'settings.bogus.foo = 1' 'bogus.foo = 1'; do
   config <<TOML
 [bootstrap.settings.android-config]
 $unknown

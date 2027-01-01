@@ -18,7 +18,7 @@ mkdir -p "$root/bin"
 ln -s "$plugin_dir/test/fake-obsidian" "$root/bin/obsidian"
 ln -s "$plugin_dir/test/fake-pgrep" "$root/bin/pgrep"
 ln -s "$plugin_dir/test/fake-mountpoint" "$root/bin/mountpoint"
-export PATH="$root/bin:$PATH" HOME="$root/home" FAKE_LOG="$root/calls"
+export PATH="$root/bin:$PATH" HOME="$root/home" FAKE_LOG="$root/calls" MOUNTPOINT_LOG="$root/mountpoint.calls"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mise plugins link profiles "$plugin_dir" > /dev/null || { echo "cannot link the plugin" >&2; exit 2; }
 
@@ -29,7 +29,7 @@ fail() { printf '  FAIL %s: %s\n' "$name" "$*"; failures=$((failures + 1)); }
 # fresh: Music with Tuna inside it, both laid out; Books without shortcuts; Food without a vault folder.
 fresh() {
     name="$1"
-    rm -rf "$HOME" "$FAKE_LOG"; : > "$FAKE_LOG"
+    rm -rf "$HOME" "$FAKE_LOG" "$MOUNTPOINT_LOG"; : > "$FAKE_LOG"; : > "$MOUNTPOINT_LOG"
     mkdir -p "$HOME"/P/{music/tuna,books,food} "$HOME"/Vault/{.obsidian/plugins/iconic,L/Music/Tuna,L/Books,L/Money}
     echo '{"fileIcons":{"L/Music":{"icon":"lucide-guitar","color":"#eba0ac"}}}' > "$HOME/Vault/.obsidian/plugins/iconic/data.json"
     touch "$HOME"/Vault/L/{Music/Music,Music/Tuna/Tuna,Books/Books}.md
@@ -69,6 +69,12 @@ refused() { [ "$rc" -ne 0 ] || fail "was not refused: $out"; has "$1"; is "$(cat
 fresh "a finished layout matches and is left alone"
 in_order
 m apply; is "$rc" 0; is "$(cat "$FAKE_LOG")" ""
+
+fresh "without a drive line, status and apply work without calling mountpoint"
+in_order
+m apply; is "$rc" 0
+is "$(cat "$FAKE_LOG")" ""
+is "$(cat "$MOUNTPOINT_LOG")" ""
 
 fresh "missing shortcuts are made"
 list Music Tuna 'books = { name = "Books", icon = "book", color = "sky" }'

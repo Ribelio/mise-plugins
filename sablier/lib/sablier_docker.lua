@@ -15,15 +15,24 @@ local function run(label, command, opts)
     return runner.run("`" .. label .. "`", command, opts)
 end
 
+---@type table<string, boolean>
+local fnox_cache = {}
+
 ---@param dir string
 ---@return boolean
 local function has_fnox(dir)
+    local cached = fnox_cache[dir]
+    if cached ~= nil then
+        return cached
+    end
     local cur = dir
     while true do
         if file.exists(file.join_path(cur, "fnox.toml")) then
+            fnox_cache[dir] = true
             return true
         end
         if cur == "/" then
+            fnox_cache[dir] = false
             return false
         end
         cur = cur:match("^(.*)/[^/]*$")

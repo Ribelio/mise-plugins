@@ -8,7 +8,7 @@ README, tests and release tags.
 | --- | --- | --- |
 | [`omp`](omp/README.md) | Package manager plugin for [omp](https://github.com/can1357/oh-my-pi) marketplace plugins | `omp-v0.1.0` |
 | [`omp-config`](omp-config/README.md) | Settings plugin: declare `omp config` values in `mise.toml` | `omp-config-v0.2.0` |
-| [`profiles`](profiles/README.md) | Settings plugin: keep working folders, [Obsidian](https://obsidian.md) vault folders and their icons in step with one list of profiles | `profiles-v0.2.1` |
+| [`profiles`](profiles/README.md) | Settings plugin: keep working folders, [Obsidian](https://obsidian.md) vault folders and their icons in step with one list of profiles | `profiles-v0.3.0` |
 | [`android`](android/README.md) | Package manager plugin: a phone's apps over adb, from a lock file | none yet |
 | [`android-config`](android-config/README.md) | Settings plugin: a phone's Android settings over adb | none yet |
 | [`kata-config`](kata-config/README.md) | Settings plugin, read-only so far: compare [Kata](https://katatracker.com)'s projects with `mise.toml` | none yet |

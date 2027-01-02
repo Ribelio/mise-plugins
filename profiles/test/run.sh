@@ -60,6 +60,15 @@ ${3:-}
 EOF
 }
 
+# with_manifest [TUNA_FIELDS]: declare a manifest, a key of our own, and calendars on Music.
+manifest=state/deep/manifest.json
+with_manifest() {
+    list Music Tuna
+    sed -i -e "s|^folder = |manifest = \"~/$manifest\"\nstore = \"~/cal\"\nprefix = \"a/b/\"\nfolder = |" \
+        -e 's/^music = { /&calendars = ["gigs", "plan"], /' -e "s/^tuna = { /&${1:-}/" "$HOME/mise.toml"
+}
+get() { jq -c "$1" "$HOME/$manifest"; }
+
 m() { out="$(cd "$HOME" && mise bootstrap settings "$@" profiles 2>&1)"; rc=$?; }
 has() { case "$out" in *"$1"*) ;; *) fail "output lacks '$1': $out" ;; esac; }
 is() { [ "$1" = "$2" ] || fail "expected '$2', got '$1'"; }
@@ -184,6 +193,54 @@ fresh "no rename onto a Drive folder that is taken"
 with_drive; mkdir "$HOME/Drive/Sound"; list Sound Tuna; m apply; refused "already exists"
 [ -d "$HOME/Drive/Music" ] || fail "the Drive changed"
 
+fresh "the manifest holds the resolved list, and is then left alone"
+with_manifest; m status --missing; is "$rc" 1; has 'manifest'
+m apply; is "$rc" 0; in_order
+is "$(get 'del(.profiles) | to_entries | sort_by(.key) | from_entries')" "{\"prefix\":\"a/b/\",\"store\":\"$HOME/cal\"}"
+is "$(get '.profiles | keys')" '["food","music","tuna"]'
+is "$(get '.profiles.music | [.name, .about, .calendars, .folder, .vault]')" \
+    "[\"Music\",\"a \\\"quoted\\\" word\",[\"gigs\",\"plan\"],\"$HOME/P/music\",\"$HOME/Vault/L/Music\"]"
+is "$(get '.profiles.tuna | [.in, .until, .folder, .vault]')" \
+    "[\"music\",\"2026-12-04\",\"$HOME/P/music/tuna\",\"$HOME/Vault/L/Music/Tuna\"]"
+is "$(get '.profiles.tuna | [.icon, .color, .calendars, has("about")]')" '["guitar","maroon",["gigs","plan"],false]'
+is "$(get '.profiles.food | has("vault")')" false
+is "$(ls "$HOME/state/deep")" manifest.json
+before=$(stat -c %i "$HOME/$manifest"); m apply; is "$(stat -c %i "$HOME/$manifest")" "$before"
+is "$(cat "$FAKE_LOG")" ""
+
+fresh "a child's own field wins, an empty list too"
+with_manifest 'calendars = [], color = "sky", '; m apply
+is "$(get '.profiles.tuna | [.calendars, .color, .icon]')" '[[],"sky","guitar"]'
+sed -i 's/^music = { /&quiet = false, /' "$HOME/mise.toml"; m apply; is "$(get .profiles.tuna.quiet)" false
+
+fresh "the manifest follows the list, and a damaged or edited one is rewritten"
+with_manifest; m apply
+sed -i 's/2026-12-04/2027-01-22/' "$HOME/mise.toml"; m status --missing; is "$rc" 1
+m apply; is "$rc" 0; is "$(get .profiles.tuna.until)" '"2027-01-22"'; in_order
+jq -S . "$HOME/$manifest" > "$HOME/x"; cp "$HOME/x" "$HOME/$manifest"; in_order # the same, written differently
+for edit in '.profiles.music.calendars += ["x"]' '.extra = 1' 'del(.profiles.food)'; do
+    jq "$edit" "$HOME/x" > "$HOME/$manifest"; m status --missing; is "$rc" 1
+done
+echo '{"profiles":' > "$HOME/$manifest"; m status --missing; is "$rc" 1
+m apply; is "$rc" 0; in_order
+
+fresh "the manifest says nothing about the disk: a vault behind a symlink, a folder that is not there"
+mkdir "$HOME/real"; mv "$HOME/Vault" "$HOME/real/Vault"; ln -s real/Vault "$HOME/Vault"
+rm -r "$HOME/P/food" "$HOME"/P/music/{vault,tuna/vault}
+ln -s ../../Vault/L/Music "$HOME/P/music/vault"; ln -s ../../../Vault/L/Music/Tuna "$HOME/P/music/tuna/vault"
+with_manifest; m apply; is "$rc" 0
+is "$(get '[.profiles.music.vault, .profiles.food.folder]')" "[\"$HOME/Vault/L/Music\",\"$HOME/P/food\"]"
+
+fresh "the manifest is written last: a refused rename leaves the old one"
+with_manifest; m apply; before=$(cat "$HOME/$manifest")
+sed -i 's/name = "Music"/name = "Sound"/' "$HOME/mise.toml"; touch "$HOME/closed"
+m apply; refused "Obsidian is closed"; is "$(cat "$HOME/$manifest")" "$before"
+rm "$HOME/closed"; m apply; is "$rc" 0; is "$(get .profiles.tuna.vault)" "\"$HOME/Vault/L/Sound/Tuna\""; m apply; in_order
+
+fresh "a list spread over two files is read as one"
+with_manifest; printf '[bootstrap.settings.profiles.profile]\nmoney = { name = "Money" }\n' > "$HOME/mise.local.toml"
+m apply; is "$rc" 0; is "$(get .profiles.money.name)" '"Money"'; in_order
+
 fresh "mistakes in the list are named"
 list Music Tuna 'x = { name = "X", in = "nobody" }'; m status; has "x: \`in\` must name a top-level profile"
 list Music Tuna 'x = { icon = "book" }'; m status; has "x: give it a \`name\`"
@@ -191,8 +248,8 @@ list Music Tuna 'x = { name = "Money", colour = "sky" }'; m status; has "unknown
 list Music Tuna 'x = { name = "Music" }'; m status; has "x and music would share one folder"
 list Music Music; m status; is "$rc" 0
 drive='drive = "~/Drive/{name}/"'; list Music Music; m status; has "would share one folder"; drive=
-list Music Tuna; printf '[bootstrap.settings.profiles.profile]\nx = { name = "Money" }\n' > "$HOME/mise.local.toml"
-m status; has "keep every profile in one file"
+with_manifest 'deep = { a = 1 }, '; m status; has "unknown key profile.tuna.deep.a"
+list Music Tuna; sed -i 's/^folder = /drives = "x"\n&/' "$HOME/mise.toml"; m status; has "unknown field drives"
 
 if [ "$failures" -ne 0 ]; then echo "$failures assertion(s) failed" >&2; exit 1; fi
 echo "all tests passed"

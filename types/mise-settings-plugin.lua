@@ -6,7 +6,7 @@
 
 ---@class SettingsReadCtx
 ---@field keys string[] Dotted keys mise asks about
----@field declared table<string, SettingValue> The value the config declares for each of those keys (mise 2026.12.19)
+---@field declared table<string, SettingValue> Every key the config declares in the section, with its value (mise 2026.12.19; whole after a write too since 2027.1.0)
 
 ---@class SettingsReadResult
 ---@field values table<string, SettingValue> Current value of each known key; leave a key out when it is unset
@@ -18,6 +18,7 @@
 
 ---@class SettingsWriteCtx
 ---@field changes SettingsChange[] Only the keys whose value differs
+---@field declared table<string, SettingValue> Every key the config declares in the section, with its value (mise 2027.1.0)
 
 ---@class SettingsWriteResult
 ---@field follow_up? string[] Steps the user must take for the change to show

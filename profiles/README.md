@@ -21,7 +21,7 @@ cooking = { name = "Cooking", icon = "chef-hat", vault = false }
 ```
 
 `{path}` is the profile's key with its parent's (`music/band`), `{name_path}` the same with names
-(`Music/Band`). Keep the whole section in one file.
+(`Music/Band`).
 
 `drive` is optional: a mounted cloud drive with a top-level folder per profile, for those that need
 one. The plugin warns about folders that match no profile, and skips that while nothing is mounted.
@@ -32,13 +32,47 @@ one. The plugin warns about folders that match no profile, and skips that while 
 | `in` | Puts the profile inside a top-level one. Change it and move the working folder yourself; the vault folder is then moved for you. |
 | `icon`, `color` | A [Lucide](https://lucide.dev) name and a [Catppuccin](https://catppuccin.com) name, set on the vault folder through the [Iconic](https://github.com/gfxholo/iconic) plugin when you have it. |
 | `vault = false` | The profile keeps its notes in its working folder. |
-| `about`, `until` | Nothing: they are for the programs that read your list. |
+| `about`, `until` | Nothing: they are for the programs that read your manifest. |
 
 ```sh
 mise bootstrap settings status profiles            # what differs
 mise bootstrap settings apply --dry-run profiles   # what would change
 mise bootstrap settings apply profiles             # change it
 ```
+
+## The manifest
+
+Other programs need not parse your `mise.toml`. Add a path, and `apply` writes the list there as JSON:
+
+```toml
+[bootstrap.settings.profiles]
+manifest = "~/.local/state/mise-profiles/manifest.json"
+agenda = "~/calendars"                                      # your own, for your own programs
+
+[bootstrap.settings.profiles.profile]
+music = { name = "Music", icon = "guitar", calendars = ["gigs"] }
+band = { name = "Band", in = "music" }
+```
+
+```json
+{
+  "agenda": "/home/me/calendars",
+  "profiles": {
+    "music": { "name": "Music", "icon": "guitar", "calendars": ["gigs"],
+               "folder": "/home/me/Profiles/music", "vault": "/home/me/Notes/Profiles/Music" },
+    "band": { "name": "Band", "in": "music", "icon": "guitar", "calendars": ["gigs"],
+              "folder": "/home/me/Profiles/music/band", "vault": "/home/me/Notes/Profiles/Music/Band" }
+  }
+}
+```
+
+- Fields and top-level keys of your own are passed on as they are. Without `manifest` they are refused, which catches a
+  misspelled one; with it, a misspelled one ends up in the file.
+- A child gets its parent's fields unless it sets its own, except `name`, `about`, `until` and `vault`.
+- A leading `~/` becomes your home folder. `vault = false` leaves `vault` out.
+- It holds what you declared, not what is on the disk: check yourself whether a `folder` exists.
+- `status` shows `manifest` as unset while the file is missing or differs from your list. It is replaced in one step, so
+  a reader never sees half of it.
 
 ## Renames
 
@@ -61,4 +95,4 @@ It never creates a folder or a note, never deletes one, and never replaces a rea
 
 ## Requirements
 
-Linux, and Obsidian with its [command line interface](https://help.obsidian.md/cli) on.
+Linux, mise 2027.1.0 or newer, and Obsidian with its [command line interface](https://help.obsidian.md/cli) on.

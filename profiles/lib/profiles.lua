@@ -15,8 +15,10 @@ local runner = require("command")
 
 local M = {}
 
-local SECTION = "bootstrap.settings.profiles"
-local FIELDS = { name = true, ["in"] = true, icon = true, color = true, about = true, ["until"] = true, vault = true }
+local PLACES = { folder = true, vault = true, drive = true, manifest = true }
+local LOOKS = { icon = true, color = true }
+-- What a child never takes from its parent in the manifest.
+local OWN = { name = true, ["in"] = true, about = true, ["until"] = true, vault = true }
 
 -- Catppuccin Mocha. `text` is the plain color, which Iconic stores as no color.
 local COLORS = {
@@ -87,42 +89,113 @@ local function fail(message)
     error("profiles: " .. message, 0)
 end
 
----The section as its file declares it. A write gets only the changed keys, so both hooks read it here.
----@return table<string, {name?: string, in?: string, vault?: false}> profiles
+---The section's flat keys, sorted. Without a manifest, a key the plugin does not know is a mistake.
+---@param declared table<string, SettingValue>
+---@return table<string, table<string, any>> entries By profile
 ---@return table<string, string> places
-local function declared()
-    local files = {}
-    for _, file in ipairs(json.decode(runner.run("mise config ls", "mise config ls --json"))) do
-        table.insert(files, file.path)
+---@return table<string, any> extra What only the manifest's readers know
+local function sort_out(declared)
+    if not declared then
+        fail("this mise version does not pass ctx.declared; upgrade to 2027.1.0 or newer")
     end
-    local found = runner.run(
-        "looking for the profiles",
-        [[printf '%s\n' "$FILES" | while IFS= read -r f; do grep -qF "[$SECTION]" "$f" && printf '%s\n' "$f"; done; true]],
-        { env = { FILES = table.concat(files, "\n"), SECTION = SECTION } }
-    )
-    local file = found:match("^([^\n]+)\n?$")
-    if not file then
-        fail("keep the whole [" .. SECTION .. "] section in one file; found it in: " .. found)
-    end
-    local text = runner.run("mise config get", 'mise config get --file "$F" ' .. SECTION, { env = { F = file } })
-    local list, places, into = {}, {}, nil
-    into = places
-    for line in text:gmatch("[^\n]+") do
-        local slug = line:match("^%[profile%.([%w_-]+)%]$")
-        local key, value = line:match('^([%w_-]+) = "(.*)"$')
-        if slug then
-            into = {}
-            list[slug] = into
-        elseif key then
-            into[key] = value:gsub('\\(["\\])', "%1")
-        elseif line:match("^vault = false$") then
-            into.vault = false
+    local entries, places, extra = {}, {}, {}
+    for key, value in pairs(declared) do
+        local slug, field = key:match("^profile%.([%w_-]+)%.([^.]+)$")
+        value = type(value) == "string" and value:gsub("^~/", os.getenv("HOME") .. "/") or value
+        if not slug and key:find(".", 1, true) then
+            fail("unknown key " .. key .. "; a profile's key is made of a-z, 0-9, - and _, and no field is a table")
+        elseif not declared.manifest and not (OWN[field] or LOOKS[field] or PLACES[key]) then
+            fail("unknown field " .. key .. "; only a `manifest` can pass it on")
+        elseif slug then
+            entries[slug] = entries[slug] or {}
+            entries[slug][field] = value
+        elseif PLACES[key] then
+            places[key] = value
+        else
+            extra[key] = value
         end
     end
     if not places.folder or not places.vault then
         fail('declare `folder` and `vault`, such as vault = "~/Notes/{name_path}"')
     end
-    return list, places
+    return entries, places, extra
+end
+
+---The list as other programs read it: full paths, and what a child inherits filled in.
+---@param list Profile[] Parents first
+---@param entries table<string, table<string, any>>
+---@param extra table<string, any>
+---@return table<string, any>
+local function resolve(list, entries, extra)
+    local profiles = {}
+    for _, p in ipairs(list) do
+        local entry = {}
+        if p.parent then
+            for field, value in pairs(profiles[p.parent.slug]) do
+                if not OWN[field] then
+                    entry[field] = value
+                end
+            end
+        end
+        for field, value in pairs(entries[p.slug]) do
+            entry[field] = value
+        end
+        entry.folder = p.folder
+        entry.vault = p.vault
+        profiles[p.slug] = entry
+    end
+
+    local manifest = { profiles = profiles }
+    for key, value in pairs(extra) do
+        manifest[key] = value
+    end
+    return manifest
+end
+
+---mise's JSON has no fixed key order, so the manifest is compared as data, not as text.
+---@param a any
+---@param b any
+---@return boolean
+local function deep_equal(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then
+        return a == b
+    end
+    for key, value in pairs(a) do
+        if not deep_equal(value, b[key]) then
+            return false
+        end
+    end
+    for key in pairs(b) do
+        if a[key] == nil then
+            return false
+        end
+    end
+    return true
+end
+
+---@param path string
+---@param manifest table<string, any>
+---@return boolean
+local function is_current(path, manifest)
+    local found, text = runner.try('cat "$F"', { F = path })
+    if not found then
+        return false
+    end
+    local valid, content = pcall(json.decode, text)
+    return valid and deep_equal(content, manifest)
+end
+
+---Renamed into place, so a reader never meets half a file.
+---@param path string
+---@param manifest table<string, any>
+local function write_manifest(path, manifest)
+    runner.run(
+        "writing the manifest",
+        [[mkdir -p -- "$(dirname -- "$F")" &&
+        printf '%s\n' "$JSON" > "$F.new" &&
+        mv -T -- "$F.new" "$F"]],
+        { env = { F = path, JSON = json.encode(manifest) } }
+    )
 end
 
 ---What is on disk for each profile folder, in one process for the whole list.
@@ -161,14 +234,16 @@ local function inspect(list)
 end
 
 ---Every declared profile, parents first.
+---@param declared table<string, SettingValue>
 ---@return Profile[]
 ---@return table<string, Profile> by_slug
 ---@return table<string, string> places
-local function load()
-    local entries, places = declared()
+---@return table<string, any> manifest What the manifest should hold
+local function load(declared)
+    local entries, places, extra = sort_out(declared)
     local list, by_slug, taken = {}, {}, {}
-    local function home(path)
-        return (path:gsub("^~/", os.getenv("HOME") .. "/"):gsub("/+$", ""))
+    local function place(template, values)
+        return (template:gsub("{([%w_]+)}", values):gsub("/+$", ""))
     end
     local function add(slug)
         if by_slug[slug] then
@@ -194,8 +269,8 @@ local function load()
             slug = slug,
             name = e.name,
             parent = parent,
-            folder = home((places.folder:gsub("{([%w_]+)}", values))),
-            vault = e.vault ~= false and home((places.vault:gsub("{([%w_]+)}", values))) or nil,
+            folder = place(places.folder, values),
+            vault = e.vault ~= false and place(places.vault, values) or nil,
         }
         local spot = places.drive and p.name or p.vault or p.folder -- the Drive has no folders inside folders
         if taken[spot] then
@@ -214,8 +289,10 @@ local function load()
     for _, slug in ipairs(slugs) do
         add(slug)
     end
+    -- Before `inspect`, which puts what is on the disk into the list.
+    local manifest = resolve(list, entries, extra)
     inspect(list)
-    return list, by_slug, places
+    return list, by_slug, places, manifest
 end
 
 ---@param path string
@@ -231,7 +308,7 @@ local function drive_root(places)
     if not places.drive or places.drive == "" then
         return nil
     end
-    local root = places.drive:gsub("^~/", os.getenv("HOME") .. "/"):gsub("/{name}/?$", "")
+    local root = places.drive:gsub("/{name}/?$", "")
     return runner.try('mountpoint -q "$D" && timeout -k 1 10 ls "$D"', { D = root }) and root or nil
 end
 
@@ -288,13 +365,10 @@ local function vault_root(list)
 end
 
 ---@param keys string[]
----@param values table<string, SettingValue>
+---@param declared table<string, SettingValue>
 ---@return table<string, SettingValue>
-function M.read(keys, values)
-    if not values then
-        fail("this mise version does not pass ctx.declared; upgrade mise")
-    end
-    local list, by_slug, places = load()
+function M.read(keys, declared)
+    local list, by_slug, places, manifest = load(declared)
     local root = vault_root(list)
     local shown = icons(root)
     local drive = drive_root(places)
@@ -305,13 +379,10 @@ function M.read(keys, values)
     for _, key in ipairs(keys) do
         local slug, field = key:match("^profile%.([^.]+)%.([^.]+)$")
         local p = by_slug[slug]
-        if p and not FIELDS[field] then
-            fail("unknown field " .. key)
-        elseif not p and key ~= "folder" and key ~= "vault" and key ~= "drive" then
-            fail("unknown key " .. key .. "; keep every profile in one file, under a key of a-z, 0-9, - and _")
-        end
         local vault = p and p.vault
-        if vault and field == "name" then
+        if key == "manifest" then
+            out[key] = is_current(places.manifest, manifest) and declared[key] or nil
+        elseif vault and field == "name" then
             out[key] = current_name(p)
         elseif vault and shown and (field == "icon" or field == "color") then
             local dir = p.current or vault
@@ -327,7 +398,7 @@ function M.read(keys, values)
                 end
             end
         else
-            out[key] = values[key]
+            out[key] = declared[key]
         end
     end
     return out
@@ -372,15 +443,18 @@ local function rename(root, from, p)
 end
 
 ---@param changes SettingsChange[]
+---@param declared table<string, SettingValue>
 ---@return string[] follow_up
-function M.write(changes)
-    local list, _, places = load()
+function M.write(changes, declared)
+    local list, _, places, manifest = load(declared)
     local root = vault_root(list)
     local drive = drive_root(places)
-    local names, looks, steps = {}, {}, {}
+    local names, looks, steps, stale = {}, {}, {}, false
     for _, c in ipairs(changes) do
         local slug, field = c.key:match("^profile%.([^.]+)%.([^.]+)$")
-        if field == "name" then
+        if c.key == "manifest" then
+            stale = true
+        elseif field == "name" then
             names[slug] = true
         else
             looks[slug] = looks[slug] or {}
@@ -467,6 +541,9 @@ function M.write(changes)
     end
     if #set > 0 then
         obsidian.call(root, ICONS, { op = "icons", icons = set })
+    end
+    if stale then
+        write_manifest(places.manifest, manifest)
     end
     return steps
 end
